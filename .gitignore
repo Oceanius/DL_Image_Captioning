@@ -1,0 +1,14 @@
+# Dữ liệu nặng & Trọng số mô hình
+data/
+*.pth
+*.pt
+*.bin
+*.zip
+
+# Python Environment & Cache
+__pycache__/
+*.pyc
+.venv/
+env/
+.vscode/
+.DS_Store
