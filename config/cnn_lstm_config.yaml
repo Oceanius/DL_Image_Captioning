@@ -1,0 +1,78 @@
+project:
+  output_dir: checkpoints/cnn_lstm
+
+data:
+  hf_repo_id: <YOUR_USERNAME>/uit-viic-clean
+  revision: main
+  train_json: data/train_clean.json
+  val_json: data/val_clean.json
+  test_json: data/test_clean.json
+  image_dir: data/images
+  vocab_path: data/vocab.json
+  max_len: 25
+  expected_counts:
+    train_images: 2111
+    val_images: 264
+    test_images: 264
+
+cache:
+  dir: data
+  features_file: data/features_resnet50.pt
+  precision: float16
+
+runtime:
+  device: auto
+  precision: fp32
+  seed: 42
+
+model:
+  profile: resnet50_lstm_bahdanau_attention
+  encoder:
+    name: resnet50
+    pretrained: true
+    output_dim: 2048
+    spatial_grid:
+      - 7
+      - 7
+    num_spatial_features: 49
+    freeze: true
+  decoder:
+    name: lstm_attention
+    encoder_dim: 2048
+    embed_dim: 256
+    hidden_dim: 512
+    attention_dim: 256
+    dropout: 0.5
+
+training:
+  vision_training: feature_cache
+  batch_size: 64
+  gradient_accumulation_steps: 1
+  learning_rate: 0.0004
+  weight_decay: 1.0e-05
+  num_epochs: 25
+  max_grad_norm: 5.0
+  num_workers: 2
+  pin_memory: true
+  checkpoint_dir: checkpoints/cnn_lstm
+  early_stopping:
+    patience: 5
+    min_delta: 0.1
+    metric: CIDEr
+    mode: max
+
+generation:
+  method: beam
+  num_beams: 5
+  max_len: 25
+  length_penalty: 0.7
+
+evaluation:
+  eval_batch_size: 64
+  metrics:
+    - BLEU-1
+    - BLEU-2
+    - BLEU-3
+    - BLEU-4
+    - CIDEr
+    - ROUGE-L
