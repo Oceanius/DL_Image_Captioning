@@ -1,0 +1,9 @@
+torch
+torchvision
+pillow
+pyvi
+underthesea
+tqdm
+nltk
+pandas
+matplotlib

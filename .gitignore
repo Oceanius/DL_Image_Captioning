@@ -1,0 +1,20 @@
+# Chặn dữ liệu nặng và ảnh gốc (chia sẻ qua Google Drive / Kaggle)
+*.pt
+*.pth
+*.ckpt
+data/images/
+data/train-images/
+data/public-test-images/
+data/train_data.json
+data/test_data.json
+
+# Giữ lại từ điển và file nhãn sạch nhẹ để push lên Git
+!data/vocab.pkl
+!data/train_clean.json
+!data/val_clean.json
+!data/test_clean.json
+
+# Cache Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/

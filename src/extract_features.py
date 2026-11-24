@@ -1,59 +1,52 @@
-import os
 import json
-from typing import Optional, Dict, List, Union
+from pathlib import Path
+from typing import Dict, List, Union
+
 import torch
 import torch.nn as nn
-from torchvision import transforms
-from tqdm import tqdm
+from torch.utils.data import Dataset, DataLoader
+from torchvision import models, transforms
 from PIL import Image
-from .cnn_encoder import CNNEncoder
+from tqdm import tqdm
 
 
-# Trích xuất đặc trưng từ một hình ảnh duy nhất
-# Input:     img_path (str): Đường dẫn đến hình ảnh.
-#            encoder (CNNEncoder): Mô hình CNN đã được huấn luyện.
-#            transform (transforms.Compose): Chuỗi các phép biến đổi hình ảnh. 
-#            device (str): Thiết bị để thực hiện tính toán ("cuda" hoặc "cpu").
-# Output:    feature (torch.Tensor): Tensor đặc trưng với shape (num_patches, feature_dim).
-def extract_single_image_feature(
-    img_path: str,
-    encoder: CNNEncoder,
-    transform: transforms.Compose,
-    device: str = "cuda"
-) -> torch.Tensor:
-    image = Image.open(img_path).convert("RGB")
-    tensor_img = transform(image).unsqueeze(0).to(device)
-    with torch.no_grad():
-        feature = encoder(tensor_img)
-    return feature.squeeze(0).half().cpu()
+CURRENT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = CURRENT_DIR.parent if CURRENT_DIR.name == "src" else CURRENT_DIR
+DATA_DIR = PROJECT_ROOT / "data"
 
 
-# Trích xuất đặc trưng từ toàn bộ tập dữ liệu và lưu vào file .pt
-# Input:     json_paths (Union[str, List[str]]): Đường dẫn đến file JSON chứa thông tin hình ảnh.
-#            image_dir (str): Thư mục chứa hình ảnh.
-#            output_file (str): Đường dẫn đến file .pt để lưu đặc trưng.
-#            backbone_name (str): Tên mô hình CNN ("resnet50" hoặc "resnet101").
-#            batch_size (int): Kích thước batch để trích xuất đặc trưng
-#            device (str): Thiết bị để thực hiện tính toán ("cuda" hoặc "cpu").
-# Output:    None (lưu đặc trưng vào file .pt)
-def extract_and_save_dataset_features(
-    json_paths: Union[str, List[str]],
-    image_dir: str,
-    output_file: str,
-    backbone_name: str = "resnet50",
-    batch_size: int = 64,
-    device: str = "cuda"
-) -> None:
-    if isinstance(json_paths, str):
-        json_paths = [json_paths]
-        
-    device = torch.device(device if torch.cuda.is_available() else "cpu")
-    encoder = CNNEncoder(backbone=backbone_name, pretrained=True).to(device)
-    encoder.freeze_backbone(True)
-    encoder.eval()
+class SpatialResNetExtractor(nn.Module):
+    """
+    Backbone trích xuất feature map không gian [Batch, 49, 2048] từ ảnh [Batch, 3, 224, 224].
+    Hoàn toàn trùng khớp với kiến trúc CNNEncoder chuẩn của dự án.
+    """
 
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
+    def __init__(self, backbone: str = "resnet50", pretrained: bool = True) -> None:
+        super().__init__()
+        if backbone == "resnet50":
+            weights = models.ResNet50_Weights.DEFAULT if pretrained else None
+            net = models.resnet50(weights=weights)
+        elif backbone == "resnet101":
+            weights = models.ResNet101_Weights.DEFAULT if pretrained else None
+            net = models.resnet101(weights=weights)
+        else:
+            raise ValueError(f"Backbone không hỗ trợ: {backbone}")
+
+        # Bỏ AdaptiveAvgPool2d và Linear fc -> giữ lại tới conv5 [B, 2048, 7, 7]
+        self.features = nn.Sequential(*list(net.children())[:-2])
+        for param in self.features.parameters():
+            param.requires_grad = False
+
+    def forward(self, images: torch.Tensor) -> torch.Tensor:
+        feat = self.features(images)          # [B, 2048, 7, 7]
+        b, c, h, w = feat.shape
+        feat = feat.permute(0, 2, 3, 1)       # [B, 7, 7, 2048]
+        return feat.reshape(b, h * w, c)      # [B, 49, 2048]
+
+
+def _get_default_transform(image_size: int = 224) -> transforms.Compose:
+    return transforms.Compose([
+        transforms.Resize((image_size, image_size)),
         transforms.ToTensor(),
         transforms.Normalize(
             mean=[0.485, 0.456, 0.406],
@@ -61,57 +54,165 @@ def extract_and_save_dataset_features(
         )
     ])
 
-    unique_images: Dict[str, str] = {}
+
+def _resolve_image_path(filename: str, search_dirs: List[Path]) -> Path:
+    for d in search_dirs:
+        candidate = d / filename
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        f"Không tìm thấy ảnh '{filename}' trong các thư mục: {[str(d) for d in search_dirs]}"
+    )
+
+
+class _ImageListDataset(Dataset):
+    def __init__(
+        self,
+        items: List[tuple[str, Path]],
+        transform: transforms.Compose
+    ) -> None:
+        self.items = items
+        self.transform = transform
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, idx: int):
+        image_id_str, img_path = self.items[idx]
+        with Image.open(img_path) as img:
+            image = img.convert("RGB")
+        return image_id_str, self.transform(image)
+
+
+def extract_single_image_feature(
+    img_path: str,
+    encoder: nn.Module,
+    transform: transforms.Compose,
+    device: str = "cuda"
+) -> torch.Tensor:
+    """
+    Trích xuất feature map đặc trưng không gian của một ảnh đơn lẻ.
+    Output: Tensor float16 kích thước [49, 2048].
+    """
+    dev = torch.device(device if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+    encoder = encoder.to(dev).eval()
+
+    with Image.open(img_path) as img:
+        image = img.convert("RGB")
+
+    img_tensor = transform(image).unsqueeze(0).to(dev)  # [1, 3, 224, 224]
+
+    with torch.no_grad():
+        feat = encoder(img_tensor)  # [1, 49, 2048]
+
+    return feat.squeeze(0).half().cpu()
+
+
+def extract_and_save_dataset_features(
+    json_paths: Union[str, List[str]],
+    image_dir: str,
+    output_file: str,
+    backbone_name: str = "resnet50",
+    batch_size: int = 64,
+    device: str = "cuda"
+) -> Dict[str, torch.Tensor]:
+    """
+    Duyệt danh sách ảnh từ các file JSON sạch, chạy CNN backbone và lưu vào 1 file .pt duy nhất:
+    {str(image_id): tensor_float16 [49, 2048]}.
+    """
+    if isinstance(json_paths, (str, Path)):
+        json_paths = [str(json_paths)]
+
+    dev = torch.device(device if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+    print(f"Thiết bị trích xuất đặc trưng: {dev}")
+
+    # Danh sách thư mục tìm ảnh (ưu tiên image_dir truyền vào, sau đó tự tìm trong train-images / public-test-images)
+    primary_dir = Path(image_dir)
+    search_dirs = []
+    for candidate in [
+        primary_dir,
+        DATA_DIR / "images",
+        DATA_DIR / "train-images",
+        DATA_DIR / "public-test-images"
+    ]:
+        if candidate.exists() and candidate not in search_dirs:
+            search_dirs.append(candidate)
+
+    # Gom danh sách ảnh duy nhất từ các file JSON
+    unique_items: Dict[str, Path] = {}
+    duplicate_id_count = 0
+
     for j_path in json_paths:
-        with open(j_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        for img in data.get("images", []):
-            img_id_str = str(img["id"])
-            if img_id_str not in unique_images:
-                unique_images[img_id_str] = img["file_name"]
-
-    img_ids = list(unique_images.keys())
-    features_dict: Dict[str, torch.Tensor] = {}
-
-    for i in tqdm(range(0, len(img_ids), batch_size), desc="Extracting features"):
-        batch_ids = img_ids[i:i + batch_size]
-        batch_tensors = []
-        valid_ids = []
-
-        for img_id in batch_ids:
-            file_name = unique_images[img_id]
-            file_path = os.path.join(image_dir, file_name)
-            if not os.path.exists(file_path):
-                continue
-            image = Image.open(file_path).convert("RGB")
-            batch_tensors.append(transform(image))
-            valid_ids.append(img_id)
-
-        if not batch_tensors:
+        path = Path(j_path)
+        if not path.exists():
+            print(f"[Cảnh báo] Không tìm thấy file JSON: {path}, bỏ qua.")
             continue
 
-        batch_input = torch.stack(batch_tensors).to(device)
-        with torch.no_grad():
-            batch_feats = encoder(batch_input)
-            batch_feats = batch_feats.half().cpu()
+        with path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
 
-        for idx, img_id in enumerate(valid_ids):
-            features_dict[img_id] = batch_feats[idx]
+        for img in data.get("images", []):
+            img_id_str = str(img["id"])
+            fname = img.get("file_name") or img.get("filename")
+            resolved_path = _resolve_image_path(fname, search_dirs)
 
-    os.makedirs(os.path.dirname(output_file), exist_ok=True)
-    torch.save(features_dict, output_file)
+            if img_id_str in unique_items:
+                if unique_items[img_id_str] != resolved_path:
+                    duplicate_id_count += 1
+                    # Nếu ID giữa tập test và train trùng số, thêm tiền tố tên file JSON để không ghi đè
+                    img_id_str = f"{path.stem}_{img_id_str}"
+                else:
+                    continue
 
+            unique_items[img_id_str] = resolved_path
+
+    if duplicate_id_count > 0:
+        print(f"[Lưu ý] Phát hiện {duplicate_id_count} image_id trùng giữa các tập, đã tự gắn tiền tố phân biệt.")
+
+    print(f"Tổng số ảnh cần trích xuất đặc trưng: {len(unique_items)}")
+
+    encoder = SpatialResNetExtractor(backbone=backbone_name, pretrained=True).to(dev)
+    encoder.eval()
+
+    transform = _get_default_transform(image_size=224)
+    dataset = _ImageListDataset(list(unique_items.items()), transform=transform)
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
+
+    features_dict: Dict[str, torch.Tensor] = {}
+
+    with torch.no_grad():
+        for batch_ids, batch_imgs in tqdm(loader, desc="Extracting features"):
+            batch_imgs = batch_imgs.to(dev)
+            batch_feats = encoder(batch_imgs)        # [B, 49, 2048]
+            batch_feats = batch_feats.half().cpu()   # float16 trên CPU
+
+            for img_id_str, feat in zip(batch_ids, batch_feats):
+                features_dict[img_id_str] = feat.clone()
+
+    out_path = Path(output_file)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(features_dict, out_path)
+
+    size_mb = out_path.stat().st_size / (1024 * 1024)
+    print(f"Đã lưu thành công {len(features_dict)} feature maps tại: {out_path} ({size_mb:.1f} MB)")
+    return features_dict
 
 
 def main() -> None:
     json_splits = [
-        "data/train_clean.json",
-        "data/val_clean.json",
-        "data/test_clean.json"
+        str(DATA_DIR / "train_clean.json"),
+        str(DATA_DIR / "val_clean.json"),
+        str(DATA_DIR / "test_clean.json")
     ]
-    image_dir = "data/images"
-    output_file = "data/features_resnet50.pt"
-    extract_and_save_dataset_features(json_splits, image_dir, output_file)
+    extract_and_save_dataset_features(
+        json_paths=json_splits,
+        image_dir=str(DATA_DIR / "images"),
+        output_file=str(DATA_DIR / "features_resnet50.pt"),
+        backbone_name="resnet50",
+        batch_size=32,
+        device="cuda"
+    )
+
 
 if __name__ == "__main__":
     main()
