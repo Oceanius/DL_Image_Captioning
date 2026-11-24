@@ -7,8 +7,8 @@ from src.vocab import Vocabulary
 from src.dataset import get_eval_dataloader
 from src.utils import load_checkpoint
 from src.inference import evaluate_model
-from .model.captioner import Captioner
-from .model.lstm_attention import LSTMAttentionDecoder
+from .models.captioner import Captioner
+from .models.lstm_attention import LSTMAttentionDecoder
 from .models.transformer_decoder import TransformerCaptionDecoder
 
 def run_evaluation(

@@ -6,9 +6,9 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 
-from .model.captioner import Captioner
-from .model.lstm_attention import LSTM_Attention
-from .model.cnn import CNNEncoder
+from .models.captioner import Captioner
+from .models.lstm_attention import LSTM_Attention
+from .models.cnn import CNNEncoder
 from .vocab import Vocabulary
 from .dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
 from .utils import EarlyStopping, save_checkpoint
