@@ -25,7 +25,9 @@ def train_one_epoch(
     grad_clip: float,
     device: str,
     epoch_idx: int,
-    total_epochs: int
+    total_epochs: int,
+    alpha_c: float = 1.0,
+    pad_idx: int = 0
 ) -> float:
     model.train()
     running_loss = 0.0
@@ -36,10 +38,23 @@ def train_one_epoch(
         captions = captions.to(device)
         
         optimizer.zero_grad()
+        
         logits, alphas = model(features_or_imgs, captions, lengths)
         
         targets = captions[:, 1:]
-        loss = criterion(logits.reshape(-1, vocab_size), targets.reshape(-1))
+        
+        ce_loss = criterion(logits.reshape(-1, vocab_size), targets.reshape(-1))
+        
+        if alphas is not None and alpha_c > 0:
+            mask = (targets != pad_idx).unsqueeze(2).float()
+            masked_alphas = alphas * mask
+            att_sum_over_time = masked_alphas.sum(dim=1)
+            
+            att_reg_loss = ((1.0 - att_sum_over_time) ** 2).mean()
+            
+            loss = ce_loss + alpha_c * att_reg_loss
+        else:
+            loss = ce_loss
         
         loss.backward()
         if grad_clip > 0:
@@ -114,7 +129,7 @@ def train_pipeline(config_path: str) -> None:
             dropout=cfg["model"]["decoder"].get("dropout", 0.2)
         )
     else:
-        decoder = LSTMAttentionDecoder(
+        decoder = LSTM_Attention(
             vocab_size=vocab_size,
             embed_dim=cfg["model"]["decoder"]["embed_dim"],
             encoder_dim=cfg["model"]["decoder"]["encoder_dim"],
@@ -144,7 +159,8 @@ def train_pipeline(config_path: str) -> None:
     
     num_epochs = cfg["training"]["num_epochs"]
     grad_clip = float(cfg["training"].get("grad_clip", 5.0))
-    
+    alpha_c = float(cfg["training"].get("alpha_c", 1.0))
+
     for epoch in range(1, num_epochs + 1):
         train_loss = train_one_epoch(
             model=model,
@@ -155,7 +171,9 @@ def train_pipeline(config_path: str) -> None:
             grad_clip=grad_clip,
             device=device,
             epoch_idx=epoch,
-            total_epochs=num_epochs
+            total_epochs=num_epochs,
+            alpha_c=alpha_c,
+            pad_idx=pad_idx
         )
         
         val_metrics = evaluate_model(model, val_loader, vocab, method="greedy", device=device)

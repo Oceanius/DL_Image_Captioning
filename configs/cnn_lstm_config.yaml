@@ -51,6 +51,7 @@ training:
   learning_rate: 0.0004
   weight_decay: 1.0e-05
   num_epochs: 25
+  alpha_c: 1.0
   max_grad_norm: 5.0
   num_workers: 2
   pin_memory: true

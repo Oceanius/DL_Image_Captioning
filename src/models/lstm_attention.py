@@ -46,7 +46,7 @@ class LSTM_Attention(nn.Module):
     # Hàm khởi tạo trạng thái ẩn của LSTM dựa trên đặc trưng từ CNN
     # Input: memory (torch.Tensor): Tensor đặc trưng từ CNN với shape (batch_size, num_patches, encoder_dim)
     # Output: hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn h và c với shape (batch_size, decoder_dim)
-    def init_hidden_state(self, memory: torch.Tensor) -> Dict[str, Any]:
+    def init_state(self, memory: torch.Tensor) -> Dict[str, Any]:
         mean_memory = memory.mean(dim=1)
         h_0 = torch.tanh(self.init_h(mean_memory))
         c_0 = torch.tanh(self.init_c(mean_memory))
@@ -81,7 +81,7 @@ class LSTM_Attention(nn.Module):
     #         alphas (torch.Tensor): Tensor trọng số chú ý với shape (batch_size, max_seq_len - 1, num_patches)
     def forward(self, memory: torch.Tensor, captions: torch.Tensor, lengths: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         batchsize, max_seq_len = captions.size()
-        hidden_state = self.init_hidden_state(memory)
+        hidden_state =(memory)
 
         logits_list = []
         alpha_list = []
@@ -100,7 +100,7 @@ class LSTM_Attention(nn.Module):
     # Input: hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn h và c với shape (batch_size, decoder_dim)
     #        indices (torch.Tensor): Tensor chỉ số mới với shape (batch_size,)
     # Output: new_hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn mới h và c với shape (batch_size, decoder_dim)
-    def reorder_hidden_state(self, hidden_state: Dict[str, Any], indices: torch.Tensor) -> Dict[str, Any]:
+    def reorder_state(self, hidden_state: Dict[str, Any], indices: torch.Tensor) -> Dict[str, Any]:
         new_hidden_state = {}
         for key, value in hidden_state.items():
             if value is not None:
