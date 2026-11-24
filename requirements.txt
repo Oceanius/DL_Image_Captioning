@@ -7,3 +7,4 @@ tqdm
 nltk
 pandas
 matplotlib
+pyyaml

@@ -8,7 +8,7 @@ from src.dataset import get_eval_dataloader
 from src.utils import load_checkpoint
 from src.inference import evaluate_model
 from .models.captioner import Captioner
-from .models.lstm_attention import LSTMAttentionDecoder
+from .models.lstm_attention import LSTM_Attention
 from .models.transformer_decoder import TransformerCaptionDecoder
 
 def run_evaluation(
@@ -30,7 +30,7 @@ def run_evaluation(
         batch_size=64
     )
     
-    decoder_lstm = LSTMAttentionDecoder(
+    decoder_lstm = LSTM_Attention(
         vocab_size=len(vocab),
         embed_dim=256,
         encoder_dim=2048,

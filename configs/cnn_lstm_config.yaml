@@ -1,7 +1,7 @@
 project:
   output_dir: checkpoints/cnn_lstm
 
-data:
+dataset:
   hf_repo_id: <YOUR_USERNAME>/uit-viic-clean
   revision: main
   train_json: data/train_clean.json

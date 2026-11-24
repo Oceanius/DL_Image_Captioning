@@ -81,7 +81,7 @@ class LSTM_Attention(nn.Module):
     #         alphas (torch.Tensor): Tensor trọng số chú ý với shape (batch_size, max_seq_len - 1, num_patches)
     def forward(self, memory: torch.Tensor, captions: torch.Tensor, lengths: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         batchsize, max_seq_len = captions.size()
-        hidden_state =(memory)
+        hidden_state = self.init_state(memory)
 
         logits_list = []
         alpha_list = []
