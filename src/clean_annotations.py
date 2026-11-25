@@ -124,14 +124,22 @@ def save_json(data: Dict[str, Any], path: Path) -> None:
 
 
 def main() -> None:
+    val_raw = DATA_DIR / "val_data.json"
+
     print("1. Đang xử lý tập train_data.json...")
-    full_train = process_raw_split(
+    train_data = process_raw_split(
         DATA_DIR / "train_data.json",
-        min_syllables=3,
-        max_captions_per_image=5,
-        min_captions_per_image=3
+        min_syllables=3, max_captions_per_image=5, min_captions_per_image=3
     )
-    train_data, val_data = split_train_val(full_train, val_ratio=0.1, seed=42)
+    if val_raw.exists():
+        print("   Dùng tập val gốc: val_data.json")
+        val_data = process_raw_split(
+            val_raw,
+            min_syllables=3, max_captions_per_image=5, min_captions_per_image=3
+        )
+    else:
+        train_data, val_data = split_train_val(train_data, val_ratio=0.1, seed=42)
+
     save_json(train_data, DATA_DIR / "train_clean.json")
     save_json(val_data, DATA_DIR / "val_clean.json")
 
