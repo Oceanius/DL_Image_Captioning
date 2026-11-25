@@ -9,6 +9,7 @@ dataset:
   test_json: data/test_clean.json
   image_dir: data/images
   vocab_path: data/vocab.json
+  features_file: data/features_resnet50.pt
   max_len: 25
   expected_counts:
     train_images: 2111

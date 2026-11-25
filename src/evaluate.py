@@ -1,15 +1,21 @@
 import os
+import sys
+from pathlib import Path
 import argparse
 import pandas as pd
 import torch
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from src.vocab import Vocabulary
 from src.dataset import get_eval_dataloader
 from src.utils import load_checkpoint
 from src.inference import evaluate_model
-from .models.captioner import Captioner
-from .models.lstm_attention import LSTM_Attention
-from .models.transformer_decoder import TransformerCaptionDecoder
+from src.models.captioner import Captioner
+from src.models.lstm_attention import LSTM_Attention
+from src.models.transformer_decoder import TransformerCaptionDecoder
 
 def run_evaluation(
     cnn_lstm_ckpt: str,

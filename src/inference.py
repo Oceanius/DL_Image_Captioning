@@ -355,7 +355,7 @@ def evaluate_model(
 if __name__ == "__main__":
     DATA_DIR = _PROJECT_ROOT / "data"
 
-    vocab = Vocabulary.load(DATA_DIR / "vocab.pkl")
+    vocab = Vocabulary.load(DATA_DIR / "vocab.json")
     features = torch.load(DATA_DIR / "features_resnet50.pt", map_location="cpu")
 
     sample_id = next(iter(features))
