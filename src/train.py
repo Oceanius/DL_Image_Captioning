@@ -1,18 +1,24 @@
 import os
 import argparse
+import sys
+from pathlib import Path
 import yaml
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 
-from .models.captioner import Captioner
-from .models.lstm_attention import LSTM_Attention
-from .models.cnn import CNNEncoder
-from .vocab import Vocabulary
-from .dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
-from .utils import EarlyStopping, save_checkpoint
-from .inference import evaluate_model
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from src.models.captioner import Captioner
+from src.models.lstm_attention import LSTM_Attention
+from src.models.cnn import CNNEncoder
+from src.vocab import Vocabulary
+from src.dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
+from src.utils import EarlyStopping, save_checkpoint
+from src.inference import evaluate_model
 
 
 # Hàm huấn luyện một epoch

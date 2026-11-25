@@ -128,6 +128,8 @@ class Vocabulary:
         vocab.itos = {int(k): str(v) for k, v in payload["itos"].items()}
         return vocab
 
+    from_json = load
+    to_json = save
 
 def main():
     json_path = DATA_DIR / "train_clean.json"

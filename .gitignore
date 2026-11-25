@@ -9,7 +9,7 @@ data/train_data.json
 data/test_data.json
 
 # Giữ lại từ điển và file nhãn sạch nhẹ để push lên Git
-!data/vocab.pkl
+!data/vocab.json
 !data/train_clean.json
 !data/val_clean.json
 !data/test_clean.json

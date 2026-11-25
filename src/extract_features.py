@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sys
 from typing import Dict, List, Union
 
 import torch
@@ -14,34 +15,11 @@ CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent if CURRENT_DIR.name == "src" else CURRENT_DIR
 DATA_DIR = PROJECT_ROOT / "data"
 
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-class SpatialResNetExtractor(nn.Module):
-    """
-    Backbone trích xuất feature map không gian [Batch, 49, 2048] từ ảnh [Batch, 3, 224, 224].
-    Hoàn toàn trùng khớp với kiến trúc CNNEncoder chuẩn của dự án.
-    """
+from src.models.cnn import CNNEncoder
 
-    def __init__(self, backbone: str = "resnet50", pretrained: bool = True) -> None:
-        super().__init__()
-        if backbone == "resnet50":
-            weights = models.ResNet50_Weights.DEFAULT if pretrained else None
-            net = models.resnet50(weights=weights)
-        elif backbone == "resnet101":
-            weights = models.ResNet101_Weights.DEFAULT if pretrained else None
-            net = models.resnet101(weights=weights)
-        else:
-            raise ValueError(f"Backbone không hỗ trợ: {backbone}")
-
-        # Bỏ AdaptiveAvgPool2d và Linear fc -> giữ lại tới conv5 [B, 2048, 7, 7]
-        self.features = nn.Sequential(*list(net.children())[:-2])
-        for param in self.features.parameters():
-            param.requires_grad = False
-
-    def forward(self, images: torch.Tensor) -> torch.Tensor:
-        feat = self.features(images)          # [B, 2048, 7, 7]
-        b, c, h, w = feat.shape
-        feat = feat.permute(0, 2, 3, 1)       # [B, 7, 7, 2048]
-        return feat.reshape(b, h * w, c)      # [B, 49, 2048]
 
 
 def _get_default_transform(image_size: int = 224) -> transforms.Compose:
@@ -171,7 +149,7 @@ def extract_and_save_dataset_features(
 
     print(f"Tổng số ảnh cần trích xuất đặc trưng: {len(unique_items)}")
 
-    encoder = SpatialResNetExtractor(backbone=backbone_name, pretrained=True).to(dev)
+    encoder = CNNEncoder(backbone=backbone_name, pretrained=True).to(dev)
     encoder.eval()
 
     transform = _get_default_transform(image_size=224)
