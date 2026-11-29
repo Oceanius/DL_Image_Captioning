@@ -10,6 +10,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
+import random, numpy as np
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -156,7 +157,13 @@ def train_one_epoch(
 def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None:
     with open(config_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-        
+
+    seed = int(cfg.get("runtime", {}).get("seed", 42))
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     
     vocab = Vocabulary.from_json(cfg["dataset"]["vocab_path"])
