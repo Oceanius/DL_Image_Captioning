@@ -19,6 +19,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from src.models.captioner import Captioner
 from src.models.lstm_attention import LSTM_Attention
+from src.models.lstm_baseline import LSTM_Baseline
 from src.models.cnn import CNNEncoder
 from src.vocab import Vocabulary
 from src.dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
@@ -223,6 +224,14 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
             num_layers=cfg["model"]["decoder"].get("num_decoder_layers", 3),
             dim_feedforward=cfg["model"]["decoder"].get("dim_feedforward", 1024),
             dropout=cfg["model"]["decoder"].get("dropout", 0.2)
+        )
+    elif cfg["model"]["decoder"].get("name") == "lstm_baseline":
+        decoder = LSTM_Baseline(
+            vocab_size=vocab_size,
+            embed_dim=cfg["model"]["decoder"]["embed_dim"],
+            encoder_dim=cfg["model"]["decoder"]["encoder_dim"],
+            decoder_dim=cfg["model"]["decoder"]["hidden_dim"],
+            dropout=cfg["model"]["decoder"]["dropout"]
         )
     else:
         decoder = LSTM_Attention(
