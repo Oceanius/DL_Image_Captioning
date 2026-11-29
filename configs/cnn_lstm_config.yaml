@@ -51,6 +51,10 @@ training:
   gradient_accumulation_steps: 1
   learning_rate: 0.0004
   weight_decay: 1.0e-05
+  label_smoothing: 0.1
+  scheduler: cosine
+  warmup_epochs: 1
+  min_lr_ratio: 0.05
   num_epochs: 25
   alpha_c: 1.0
   max_grad_norm: 5.0

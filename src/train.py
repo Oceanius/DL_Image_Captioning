@@ -11,6 +11,7 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 import random, numpy as np
+import math
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -89,7 +90,8 @@ def train_one_epoch(
     global_step: int = 0,
     log_interval: int = 200,
     step_history: Optional[List[Dict[str, Any]]] = None,
-    interval_state: Optional[Dict[str, float]] = None
+    interval_state: Optional[Dict[str, float]] = None,
+    scheduler: Optional[torch.optim.lr_scheduler.LRScheduler] = None
 ) -> Tuple[float, int]:
     model.train()
     running_loss = 0.0
@@ -124,7 +126,9 @@ def train_one_epoch(
         if grad_clip > 0:
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
         optimizer.step()
-        
+        if scheduler:
+            scheduler.step()
+
         loss_val = float(loss.item())
         running_loss += loss_val
         global_step += 1
@@ -236,9 +240,33 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
         freeze_encoder=cfg["model"]["encoder"]["freeze"]
     ).to(device)
     
-    criterion = nn.CrossEntropyLoss(ignore_index=pad_idx)
-    optimizer = optim.Adam(model.parameters(), lr=float(cfg["training"]["learning_rate"]))
-    
+    label_smoothing = float(cfg["training"].get("label_smoothing", 0.0))
+    criterion = nn.CrossEntropyLoss(ignore_index=pad_idx, label_smoothing=label_smoothing)
+
+    weight_decay = float(cfg["training"].get("weight_decay", 0.0))
+    optimizer = optim.AdamW(
+        model.parameters(),
+        lr=float(cfg["training"]["learning_rate"]),
+        weight_decay=weight_decay
+    )
+
+    num_epochs = cfg["training"]["num_epochs"]
+    scheduler_type = str(cfg["training"].get("scheduler", "none")).lower()
+    scheduler = None
+    if scheduler_type == "cosine":
+        total_steps = max(1, num_epochs * len(train_loader))
+        warmup_steps = int(float(cfg["training"].get("warmup_epochs", 1)) * len(train_loader))
+        min_lr_ratio = float(cfg["training"].get("min_lr_ratio", 0.05))
+
+        def lr_lambda(step: int) -> float:
+            if warmup_steps > 0 and step < warmup_steps:
+                return max(1e-3, float(step + 1) / float(warmup_steps))
+            progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+            progress = min(1.0, max(0.0, progress))
+            cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+            return min_lr_ratio + (1.0 - min_lr_ratio) * cosine
+
+        scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)    
     es_cfg = cfg["training"]["early_stopping"]
     early_stopping = EarlyStopping(
         patience=es_cfg["patience"],
@@ -249,7 +277,6 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
     ckpt_dir = cfg["training"]["checkpoint_dir"]
     os.makedirs(ckpt_dir, exist_ok=True)
     
-    num_epochs = cfg["training"]["num_epochs"]
     grad_clip = float(cfg["training"].get("grad_clip", cfg["training"].get("max_grad_norm", 5.0)))
     alpha_c = float(cfg["training"].get("alpha_c", 1.0))
     if log_interval is None:
@@ -276,7 +303,8 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
             global_step=global_step,
             log_interval=log_interval,
             step_history=step_history,
-            interval_state=interval_state
+            interval_state=interval_state,
+            scheduler=scheduler
         )
         
         val_metrics = evaluate_model(model, val_loader, vocab, method="greedy", device=device)
