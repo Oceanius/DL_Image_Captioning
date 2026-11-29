@@ -1,7 +1,10 @@
 import os
+import csv
+import json
 import argparse
 import sys
 from pathlib import Path
+from typing import Dict, Any, List, Optional, Tuple
 import yaml
 import torch
 import torch.nn as nn
@@ -17,8 +20,56 @@ from src.models.lstm_attention import LSTM_Attention
 from src.models.cnn import CNNEncoder
 from src.vocab import Vocabulary
 from src.dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
-from src.utils import EarlyStopping, save_checkpoint
+from src.utils import EarlyStopping, save_checkpoint, plot_loss_curves
 from src.inference import evaluate_model
+
+
+def _save_train_progress(
+    ckpt_dir: str,
+    step_history: List[Dict[str, Any]],
+    epoch_history: List[Dict[str, Any]],
+    log_interval: int
+) -> None:
+    """Lưu lịch sử huấn luyện theo step (mỗi log_interval bước) và theo epoch ra JSON/CSV."""
+    os.makedirs(ckpt_dir, exist_ok=True)
+    progress_path = os.path.join(ckpt_dir, "train_progress.json")
+    with open(progress_path, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "log_interval": log_interval,
+                "steps": step_history,
+                "epochs": epoch_history,
+            },
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
+
+    steps_csv = os.path.join(ckpt_dir, "train_steps.csv")
+    with open(steps_csv, "w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(
+            f, fieldnames=["global_step", "epoch", "step_in_epoch", "step_loss", "avg_loss_interval"]
+        )
+        writer.writeheader()
+        writer.writerows(step_history)
+
+    epochs_csv = os.path.join(ckpt_dir, "train_epochs.csv")
+    with open(epochs_csv, "w", encoding="utf-8", newline="") as f:
+        fieldnames = ["epoch", "train_loss", "BLEU-1", "BLEU-2", "BLEU-3", "BLEU-4", "CIDEr", "ROUGE-L"]
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in epoch_history:
+            m = row.get("val_metrics", {})
+            writer.writerow({
+                "epoch": row["epoch"],
+                "train_loss": row["train_loss"],
+                "BLEU-1": m.get("BLEU-1", 0.0),
+                "BLEU-2": m.get("BLEU-2", 0.0),
+                "BLEU-3": m.get("BLEU-3", 0.0),
+                "BLEU-4": m.get("BLEU-4", 0.0),
+                "CIDEr": m.get("CIDEr", 0.0),
+                "ROUGE-L": m.get("ROUGE-L", 0.0),
+            })
 
 
 # Hàm huấn luyện một epoch
@@ -33,13 +84,19 @@ def train_one_epoch(
     epoch_idx: int,
     total_epochs: int,
     alpha_c: float = 1.0,
-    pad_idx: int = 0
-) -> float:
+    pad_idx: int = 0,
+    global_step: int = 0,
+    log_interval: int = 200,
+    step_history: Optional[List[Dict[str, Any]]] = None,
+    interval_state: Optional[Dict[str, float]] = None
+) -> Tuple[float, int]:
     model.train()
     running_loss = 0.0
+    if interval_state is None:
+        interval_state = {"loss_sum": 0.0, "count": 0}
     pbar = tqdm(loader, desc=f"Epoch {epoch_idx:02d}/{total_epochs} [Train]")
     
-    for features_or_imgs, captions, lengths in pbar:
+    for step_idx, (features_or_imgs, captions, lengths) in enumerate(pbar, start=1):
         features_or_imgs = features_or_imgs.to(device)
         captions = captions.to(device)
         
@@ -67,14 +124,36 @@ def train_one_epoch(
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
         optimizer.step()
         
-        running_loss += loss.item()
-        pbar.set_postfix({"Loss": f"{loss.item():.4f}"})
+        loss_val = float(loss.item())
+        running_loss += loss_val
+        global_step += 1
+        interval_state["loss_sum"] += loss_val
+        interval_state["count"] += 1
+
+        if log_interval > 0 and global_step % log_interval == 0:
+            avg_interval_loss = interval_state["loss_sum"] / max(1, int(interval_state["count"]))
+            if step_history is not None:
+                step_history.append({
+                    "global_step": global_step,
+                    "epoch": epoch_idx,
+                    "step_in_epoch": step_idx,
+                    "step_loss": round(loss_val, 4),
+                    "avg_loss_interval": round(avg_interval_loss, 4),
+                })
+            tqdm.write(
+                f"[Step {global_step:05d}] Epoch {epoch_idx:02d} ({step_idx}/{len(loader)}) | "
+                f"Step Loss: {loss_val:.4f} | Avg({log_interval} steps) Loss: {avg_interval_loss:.4f}"
+            )
+            interval_state["loss_sum"] = 0.0
+            interval_state["count"] = 0
+
+        pbar.set_postfix({"Loss": f"{loss_val:.4f}", "Step": global_step})
         
-    return running_loss / len(loader)
+    return running_loss / len(loader), global_step
 
 
 # Hàm huấn luyện toàn bộ pipeline
-def train_pipeline(config_path: str) -> None:
+def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None:
     with open(config_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
         
@@ -164,11 +243,18 @@ def train_pipeline(config_path: str) -> None:
     os.makedirs(ckpt_dir, exist_ok=True)
     
     num_epochs = cfg["training"]["num_epochs"]
-    grad_clip = float(cfg["training"].get("grad_clip", 5.0))
+    grad_clip = float(cfg["training"].get("grad_clip", cfg["training"].get("max_grad_norm", 5.0)))
     alpha_c = float(cfg["training"].get("alpha_c", 1.0))
+    if log_interval is None:
+        log_interval = int(cfg["training"].get("log_interval", 200))
+
+    global_step = 0
+    step_history: List[Dict[str, Any]] = []
+    epoch_history: List[Dict[str, Any]] = []
+    interval_state: Dict[str, float] = {"loss_sum": 0.0, "count": 0}
 
     for epoch in range(1, num_epochs + 1):
-        train_loss = train_one_epoch(
+        train_loss, global_step = train_one_epoch(
             model=model,
             loader=train_loader,
             criterion=criterion,
@@ -179,7 +265,11 @@ def train_pipeline(config_path: str) -> None:
             epoch_idx=epoch,
             total_epochs=num_epochs,
             alpha_c=alpha_c,
-            pad_idx=pad_idx
+            pad_idx=pad_idx,
+            global_step=global_step,
+            log_interval=log_interval,
+            step_history=step_history,
+            interval_state=interval_state
         )
         
         val_metrics = evaluate_model(model, val_loader, vocab, method="greedy", device=device)
@@ -190,6 +280,13 @@ def train_pipeline(config_path: str) -> None:
             f"Val CIDEr: {val_metrics.get('CIDEr', 0.0):.2f} | "
             f"Val BLEU-4: {val_metrics.get('BLEU-4', 0.0):.2f}"
         )
+
+        epoch_history.append({
+            "epoch": epoch,
+            "train_loss": round(train_loss, 4),
+            "val_metrics": val_metrics,
+        })
+        _save_train_progress(ckpt_dir, step_history, epoch_history, log_interval)
         
         is_best, should_stop = early_stopping.step(tracked_metric)
         save_checkpoint(
@@ -208,11 +305,18 @@ def train_pipeline(config_path: str) -> None:
             print(f"Early stopping triggered at epoch {epoch}. Best {es_cfg['metric']}: {early_stopping.best_score:.2f}")
             break
 
+    if epoch_history:
+        plot_loss_curves(
+            [row["train_loss"] for row in epoch_history],
+            save_path=os.path.join(ckpt_dir, "loss_curve.png")
+        )
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=str, required=True)
+    parser.add_argument("--log_interval", type=int, default=None, help="Ghi lại loss mỗi N steps (mặc định 200)")
     args = parser.parse_args()
-    train_pipeline(args.config)
+    train_pipeline(args.config, log_interval=args.log_interval)
 
 if __name__ == "__main__":
     main()

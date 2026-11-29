@@ -1,0 +1,82 @@
+project:
+  output_dir: checkpoints/transformer
+
+dataset:
+  hf_repo_id: <YOUR_USERNAME>/uit-viic-clean
+  revision: main
+  train_json: data/train_clean.json
+  val_json: data/val_clean.json
+  test_json: data/test_clean.json
+  image_dir: data/images
+  vocab_path: data/vocab.json
+  features_file: data/features_resnet50.pt
+  max_len: 25
+  expected_counts:
+    train_images: 2111
+    val_images: 264
+    test_images: 264
+
+cache:
+  dir: data
+  features_file: data/features_resnet50.pt
+  precision: float16
+
+runtime:
+  device: auto
+  precision: fp32
+  seed: 42
+
+model:
+  profile: resnet50_transformer_decoder
+  encoder:
+    name: resnet50
+    pretrained: true
+    output_dim: 2048
+    spatial_grid:
+      - 7
+      - 7
+    num_spatial_features: 49
+    freeze: true
+  decoder:
+    name: transformer_decoder
+    encoder_dim: 2048
+    d_model: 512
+    nhead: 8
+    num_decoder_layers: 3
+    dim_feedforward: 1024
+    dropout: 0.2
+
+training:
+  vision_training: feature_cache
+  batch_size: 64
+  gradient_accumulation_steps: 1
+  learning_rate: 0.0003
+  weight_decay: 1.0e-05
+  num_epochs: 25
+  alpha_c: 0.0
+  grad_clip: 5.0
+  log_interval: 200
+  num_workers: 2
+  pin_memory: true
+  checkpoint_dir: checkpoints/transformer
+  early_stopping:
+    patience: 5
+    min_delta: 0.1
+    metric: CIDEr
+    mode: max
+
+generation:
+  method: beam
+  num_beams: 5
+  max_len: 25
+  length_penalty: 0.7
+
+evaluation:
+  eval_batch_size: 64
+  metrics:
+    - BLEU-1
+    - BLEU-2
+    - BLEU-3
+    - BLEU-4
+    - CIDEr
+    - ROUGE-L
