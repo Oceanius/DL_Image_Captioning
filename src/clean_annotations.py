@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from pyvi import ViTokenizer
 
@@ -32,7 +32,8 @@ def process_raw_split(
     raw_json_path: Path,
     min_syllables: int = 3,
     max_captions_per_image: int = 5,
-    min_captions_per_image: int = 1
+    min_captions_per_image: int = 1,
+    id_prefix: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Đọc JSON KTVIC/UIT-ViIC, làm sạch và tách từ ghép bằng PyVi."""
     if not raw_json_path.exists():
@@ -45,8 +46,9 @@ def process_raw_split(
     for img in data.get("images", []):
         fname = img.get("file_name") or img.get("filename")
         if "id" in img and fname:
+            norm_id = f"{id_prefix}_{img['id']}" if id_prefix else img["id"]
             id2image[img["id"]] = {
-                "id": img["id"],
+                "id": norm_id,
                 "file_name": fname
             }
 
@@ -81,7 +83,7 @@ def process_raw_split(
             valid_images.append(img_info)
             for tok in tokenized_caps:
                 valid_annotations.append({
-                    "image_id": img_id,
+                    "image_id": img_info["id"],
                     "caption": tok
                 })
 
@@ -123,36 +125,56 @@ def save_json(data: Dict[str, Any], path: Path) -> None:
     print(f"Đã lưu {path.name}: {len(data['images'])} ảnh, {len(data['annotations'])} caption")
 
 
-def main() -> None:
-    val_raw = DATA_DIR / "val_data.json"
+def main(
+    data_dir: Optional[Path] = None,
+    output_dir: Optional[Path] = None,
+    val_ratio: float = 0.1,
+    min_syllables: int = 3,
+    max_captions: int = 5,
+    min_captions_train: int = 3,
+    min_captions_test: int = 1,
+    id_prefix: Optional[str] = None,
+    seed: int = 42,
+) -> None:
+    data_dir = Path(data_dir) if data_dir is not None else DATA_DIR
+    out_dir = Path(output_dir) if output_dir is not None else data_dir
+    train_raw = data_dir / "train_data.json"
+    val_raw = data_dir / "val_data.json"
+    test_raw = data_dir / "test_data.json"
 
-    print("1. Đang xử lý tập train_data.json...")
+    print(f"1. Đang xử lý tập train: {train_raw}...")
     train_data = process_raw_split(
-        DATA_DIR / "train_data.json",
-        min_syllables=3, max_captions_per_image=5, min_captions_per_image=3
+        train_raw,
+        min_syllables=min_syllables,
+        max_captions_per_image=max_captions,
+        min_captions_per_image=min_captions_train,
+        id_prefix=id_prefix,
     )
     if val_raw.exists():
-        print("   Dùng tập val gốc: val_data.json")
+        print(f"   Dùng tập val gốc: {val_raw}")
         val_data = process_raw_split(
             val_raw,
-            min_syllables=3, max_captions_per_image=5, min_captions_per_image=3
+            min_syllables=min_syllables,
+            max_captions_per_image=max_captions,
+            min_captions_per_image=min_captions_train,
+            id_prefix=id_prefix,
         )
     else:
-        train_data, val_data = split_train_val(train_data, val_ratio=0.1, seed=42)
+        train_data, val_data = split_train_val(train_data, val_ratio=val_ratio, seed=seed)
 
-    save_json(train_data, DATA_DIR / "train_clean.json")
-    save_json(val_data, DATA_DIR / "val_clean.json")
+    save_json(train_data, out_dir / "train_clean.json")
+    save_json(val_data, out_dir / "val_clean.json")
 
-    test_raw = DATA_DIR / "test_data.json"
     if test_raw.exists():
-        print("\n2. Đang xử lý tập test_data.json...")
+        print(f"\n2. Đang xử lý tập test: {test_raw}...")
         test_data = process_raw_split(
             test_raw,
-            min_syllables=3,
-            max_captions_per_image=5,
-            min_captions_per_image=1
+            min_syllables=min_syllables,
+            max_captions_per_image=max_captions,
+            min_captions_per_image=min_captions_test,
+            id_prefix=id_prefix,
         )
-        save_json(test_data, DATA_DIR / "test_clean.json")
+        save_json(test_data, out_dir / "test_clean.json")
 
     print("\nHOÀN TẤT LÀM SẠCH DỮ LIỆU!")
 

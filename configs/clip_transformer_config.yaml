@@ -1,24 +1,9 @@
 project:
-  output_dir: checkpoints/transformer
-
-dataset:
-  hf_repo_id: <YOUR_USERNAME>/uit-viic-clean
-  revision: main
-  train_json: data/train_clean.json
-  val_json: data/val_clean.json
-  test_json: data/test_clean.json
-  image_dir: data/images
-  vocab_path: data/vocab.json
-  features_file: data/features_resnet50.pt
-  max_len: 25
-  expected_counts:
-    train_images: 2111
-    val_images: 264
-    test_images: 264
+  output_dir: checkpoints/clip_transformer
 
 cache:
   dir: data
-  features_file: data/features_resnet50.pt
+  features_file: data/features_clip_vit_b32.pt
   precision: float16
 
 runtime:
@@ -27,11 +12,11 @@ runtime:
   seed: 42
 
 model:
-  profile: resnet50_transformer_decoder
+  profile: clip_vit_b32_transformer_decoder
   encoder:
-    name: resnet50
+    name: openai/clip-vit-base-patch32
     pretrained: true
-    output_dim: 2048
+    output_dim: 768
     spatial_grid:
       - 7
       - 7
@@ -39,7 +24,7 @@ model:
     freeze: true
   decoder:
     name: transformer_decoder
-    encoder_dim: 2048
+    encoder_dim: 768
     d_model: 512
     nhead: 8
     num_decoder_layers: 3
@@ -62,7 +47,7 @@ training:
   log_interval: 200
   num_workers: 2
   pin_memory: true
-  checkpoint_dir: checkpoints/transformer
+  checkpoint_dir: checkpoints/clip_transformer
   early_stopping:
     patience: 5
     min_delta: 0.1

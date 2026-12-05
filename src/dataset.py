@@ -2,7 +2,7 @@ import sys
 import json
 from pathlib import Path
 from collections import defaultdict
-from typing import List, Tuple, Optional, Dict, Union
+from typing import List, Tuple, Optional, Dict, Union, Sequence
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -27,15 +27,22 @@ def _get_image_filename(img_entry: dict) -> str:
     return fname
 
 
-def _resolve_image_path(img_dir: Path, filename: str) -> Path:
-    direct = img_dir / filename
-    if direct.exists():
-        return direct
-    for fallback_name in ("images", "train-images", "public-test-images"):
-        candidate = img_dir.parent / fallback_name / filename
+def _resolve_image_path(
+    img_dir: Path,
+    filename: str,
+    extra_dirs: Optional[Sequence[Union[str, Path]]] = None,
+) -> Path:
+    candidates = [img_dir / filename]
+    if extra_dirs:
+        candidates.extend(Path(d) / filename for d in extra_dirs)
+    for fallback_name in ("images", "train-images", "val-images", "test-images", "public-test-images"):
+        candidates.append(img_dir.parent / fallback_name / filename)
+        candidates.append(img_dir / fallback_name / filename)
+
+    for candidate in candidates:
         if candidate.exists():
             return candidate
-    raise FileNotFoundError(f"Không tìm thấy ảnh '{filename}' tại: {direct}")
+    raise FileNotFoundError(f"Không tìm thấy ảnh '{filename}' tại: {img_dir / filename}")
 
 
 def _resolve_feature_tensor(
@@ -62,8 +69,8 @@ def get_transforms(image_size: int = 224) -> transforms.Compose:
     ])
 
 
-class UITViICDataset(Dataset):
-    """Dataset đọc ảnh thô và câu chú thích từ file JSON đã tách từ ghép (ví dụ: train_clean.json).
+class CocoCaptionDataset(Dataset):
+    """Dataset đọc ảnh thô và câu chú thích từ file JSON chuẩn COCO đã tách từ ghép (UIT-ViIC / KTVIC).
     Mỗi mẫu train là cặp (image_id, caption). image_id luôn dùng str(image_id) làm khóa thống nhất.
     """
 
@@ -73,10 +80,12 @@ class UITViICDataset(Dataset):
         img_dir: Union[str, Path],
         vocab: Vocabulary,
         transform: Optional[transforms.Compose] = None,
-        max_len: int = 25
+        max_len: int = 25,
+        image_dirs: Optional[Sequence[Union[str, Path]]] = None,
     ) -> None:
         self.json_path = Path(json_path)
         self.img_dir = Path(img_dir)
+        self.image_dirs = list(image_dirs) if image_dirs else None
         self.vocab = vocab
         self.transform = transform if transform is not None else get_transforms(224)
         self.max_len = max_len
@@ -114,7 +123,7 @@ class UITViICDataset(Dataset):
 
     def __getitem__(self, index: int) -> Tuple[torch.Tensor, torch.Tensor]:
         _, filename, caption = self.samples[index]
-        img_path = _resolve_image_path(self.img_dir, filename)
+        img_path = _resolve_image_path(self.img_dir, filename, self.image_dirs)
 
         with Image.open(img_path) as img:
             image = img.convert("RGB")
@@ -242,11 +251,13 @@ class EvalDataset(Dataset):
         vocab: Vocabulary,
         img_dir: Optional[Union[str, Path]] = None,
         features_path: Optional[Union[str, Path]] = None,
-        transform: Optional[transforms.Compose] = None
+        transform: Optional[transforms.Compose] = None,
+        image_dirs: Optional[Sequence[Union[str, Path]]] = None,
     ) -> None:
         self.json_path = Path(json_path)
         self.vocab = vocab
         self.img_dir = Path(img_dir) if img_dir is not None else None
+        self.image_dirs = list(image_dirs) if image_dirs else None
         self.features_path = Path(features_path) if features_path is not None else None
         self.transform = transform if transform is not None else get_transforms(224)
 
@@ -304,7 +315,7 @@ class EvalDataset(Dataset):
 
         assert self.img_dir is not None
         filename = self.id2filename[image_id_str]
-        img_path = _resolve_image_path(self.img_dir, filename)
+        img_path = _resolve_image_path(self.img_dir, filename, self.image_dirs)
         with Image.open(img_path) as img:
             image = img.convert("RGB")
         if self.transform is not None:
@@ -349,7 +360,8 @@ def get_eval_dataloader(
     img_dir: Optional[Union[str, Path]] = None,
     features_path: Optional[Union[str, Path]] = None,
     transform: Optional[transforms.Compose] = None,
-    batch_size: int = 32
+    batch_size: int = 32,
+    image_dirs: Optional[Sequence[Union[str, Path]]] = None,
 ) -> DataLoader:
     """Tạo DataLoader đánh giá cho tập Val/Test sử dụng EvalDataset và CollateEval."""
     dataset = EvalDataset(
@@ -357,7 +369,8 @@ def get_eval_dataloader(
         vocab=vocab,
         img_dir=img_dir,
         features_path=features_path,
-        transform=transform
+        transform=transform,
+        image_dirs=image_dirs,
     )
     return DataLoader(
         dataset=dataset,
@@ -369,8 +382,9 @@ def get_eval_dataloader(
 
 
 # Alias tương thích ngược nếu code cũ vẫn gọi các tên trước đây
-CaptionDataset = UITViICDataset
-KTVICDataset = UITViICDataset
+UITViICDataset = CocoCaptionDataset
+CaptionDataset = CocoCaptionDataset
+KTVICDataset = CocoCaptionDataset
 
 
 if __name__ == "__main__":

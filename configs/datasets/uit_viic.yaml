@@ -1,0 +1,19 @@
+dataset:
+  name: uit_viic
+  hf_repo_id: Ares628/UITVIIC_Dataset
+  revision: main
+  train_json: data/uit_viic/train_clean.json
+  val_json: data/uit_viic/val_clean.json
+  test_json: data/uit_viic/test_clean.json
+  image_dir: data/uit_viic/images
+  image_dirs:
+    - data/uit_viic/images
+    - data/uit_viic/train-images
+    - data/uit_viic/public-test-images
+  vocab_path: data/uit_viic/vocab.json
+  features_dir: data/uit_viic
+  max_len: 25
+  expected_counts:
+    train_images: 2111
+    val_images: 264
+    test_images: 264

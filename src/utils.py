@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
 
+import yaml
 import torch
 import matplotlib.pyplot as plt
 
@@ -175,3 +176,49 @@ def plot_loss_curves(
 
     plt.show()
     plt.close()
+
+
+def _namespace_output_dir(raw_dir: str, dataset_name: str) -> str:
+    """Chèn tên dataset vào đường dẫn output/checkpoint (vd: checkpoints/cnn_lstm -> checkpoints/ktvic/cnn_lstm)."""
+    parts = list(Path(raw_dir).parts)
+    if dataset_name in parts:
+        return Path(*parts).as_posix()
+    if parts and parts[0] == "checkpoints":
+        return Path(parts[0], dataset_name, *parts[1:]).as_posix()
+    return (Path(raw_dir) / dataset_name).as_posix()
+
+
+def load_merged_config(
+    config_path: str,
+    dataset_config_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Đọc model config YAML và (tùy chọn) merge với dataset config YAML."""
+    with open(config_path, "r", encoding="utf-8") as f:
+        cfg: Dict[str, Any] = yaml.safe_load(f) or {}
+
+    if not dataset_config_path:
+        return cfg
+
+    with open(dataset_config_path, "r", encoding="utf-8") as f:
+        ds_raw: Dict[str, Any] = yaml.safe_load(f) or {}
+
+    ds_cfg = ds_raw.get("dataset", ds_raw)
+    cfg.setdefault("dataset", {}).update(ds_cfg)
+
+    features_dir = ds_cfg.get("features_dir")
+    if features_dir and "features_file" not in ds_cfg:
+        base_feat = cfg.get("cache", {}).get("features_file") or cfg["dataset"].get("features_file")
+        if base_feat:
+            resolved_feat = (Path(features_dir) / Path(base_feat).name).as_posix()
+            cfg["dataset"]["features_file"] = resolved_feat
+            cfg.setdefault("cache", {})["features_file"] = resolved_feat
+            cfg["cache"]["dir"] = str(Path(features_dir).as_posix())
+
+    ds_name = cfg["dataset"].get("name")
+    if ds_name:
+        if "project" in cfg and cfg["project"].get("output_dir"):
+            cfg["project"]["output_dir"] = _namespace_output_dir(cfg["project"]["output_dir"], ds_name)
+        if "training" in cfg and cfg["training"].get("checkpoint_dir"):
+            cfg["training"]["checkpoint_dir"] = _namespace_output_dir(cfg["training"]["checkpoint_dir"], ds_name)
+
+    return cfg

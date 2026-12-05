@@ -22,8 +22,8 @@ from src.models.lstm_attention import LSTM_Attention
 from src.models.lstm_baseline import LSTM_Baseline
 from src.models.cnn import CNNEncoder
 from src.vocab import Vocabulary
-from src.dataset import PreExtractedFeatureDataset, UITViICDataset, get_dataloader, get_eval_dataloader
-from src.utils import EarlyStopping, save_checkpoint, plot_loss_curves
+from src.dataset import PreExtractedFeatureDataset, CocoCaptionDataset, get_dataloader, get_eval_dataloader
+from src.utils import EarlyStopping, save_checkpoint, plot_loss_curves, load_merged_config
 from src.inference import evaluate_model
 
 
@@ -159,9 +159,12 @@ def train_one_epoch(
 
 
 # Hàm huấn luyện toàn bộ pipeline
-def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None:
-    with open(config_path, "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
+def train_pipeline(
+    config_path: str,
+    log_interval: Optional[int] = None,
+    dataset_config_path: Optional[str] = None,
+) -> None:
+    cfg = load_merged_config(config_path, dataset_config_path)
 
     seed = int(cfg.get("runtime", {}).get("seed", 42))
     random.seed(seed)
@@ -177,6 +180,7 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
     
     features_file = cfg["dataset"].get("features_file")
     use_pre_extracted = features_file is not None and os.path.exists(features_file)
+    image_dirs = cfg["dataset"].get("image_dirs")
     
     if use_pre_extracted:
         train_ds = PreExtractedFeatureDataset(
@@ -187,14 +191,18 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
         )
         encoder = nn.Identity()
     else:
-        train_ds = UITViICDataset(
+        train_ds = CocoCaptionDataset(
             json_path=cfg["dataset"]["train_json"],
             img_dir=cfg["dataset"]["image_dir"],
             vocab=vocab,
-            max_len=cfg["dataset"]["max_len"]
+            max_len=cfg["dataset"]["max_len"],
+            image_dirs=image_dirs,
+        )
+        backbone_name = cfg["model"]["encoder"].get(
+            "name", cfg["model"]["encoder"].get("backbone", "resnet50")
         )
         encoder = CNNEncoder(
-            backbone=cfg["model"]["encoder"]["backbone"],
+            backbone=backbone_name,
             pretrained=True
         )
         
@@ -210,7 +218,8 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
         vocab=vocab,
         img_dir=cfg["dataset"].get("image_dir"),
         features_path=features_file if use_pre_extracted else None,
-        batch_size=cfg["training"]["batch_size"]
+        batch_size=cfg["training"]["batch_size"],
+        image_dirs=image_dirs,
     )
     
     if "d_model" in cfg["model"]["decoder"]:
@@ -357,10 +366,11 @@ def train_pipeline(config_path: str, log_interval: Optional[int] = None) -> None
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=str, required=True)
+    parser.add_argument("--config", type=str, required=True, help="Đường dẫn model config YAML")
+    parser.add_argument("--dataset", type=str, default=None, help="Đường dẫn dataset config YAML (vd: configs/datasets/ktvic.yaml)")
     parser.add_argument("--log_interval", type=int, default=None, help="Ghi lại loss mỗi N steps (mặc định 200)")
     args = parser.parse_args()
-    train_pipeline(args.config, log_interval=args.log_interval)
+    train_pipeline(args.config, log_interval=args.log_interval, dataset_config_path=args.dataset)
 
 if __name__ == "__main__":
     main()

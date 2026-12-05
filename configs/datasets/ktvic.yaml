@@ -1,0 +1,17 @@
+dataset:
+  name: ktvic
+  hf_repo_id: Ares628/KTVIC_Dataset
+  revision: main
+  train_json: data/ktvic/train_clean.json
+  val_json: data/ktvic/val_clean.json
+  test_json: data/ktvic/test_clean.json
+  image_dir: data/ktvic/images
+  image_dirs:
+    - data/ktvic/images
+    - data/ktvic/train-images
+    - data/ktvic/val-images
+    - data/ktvic/test-images
+    - data/ktvic/public-test-images
+  vocab_path: data/ktvic/vocab.json
+  features_dir: data/ktvic
+  max_len: 30

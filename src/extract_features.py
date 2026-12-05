@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import sys
-from typing import Dict, List, Union
+from typing import Dict, List, Optional, Sequence, Union
 
 import torch
 import torch.nn as nn
@@ -30,6 +30,17 @@ def _get_default_transform(image_size: int = 224) -> transforms.Compose:
             mean=[0.485, 0.456, 0.406],
             std=[0.229, 0.224, 0.225]
         )
+    ])
+
+def _get_clip_transform(image_size: int = 224) -> transforms.Compose:
+    return transforms.Compose([
+        transforms.Resize(image_size, interpolation=transforms.InterpolationMode.BICUBIC),
+        transforms.CenterCrop(image_size),
+        transforms.ToTensor(),
+        transforms.Normalize(
+            mean=[0.48145466, 0.4578275, 0.40821073],
+            std=[0.26862954, 0.26130258, 0.27577711],
+        ),
     ])
 
 
@@ -92,11 +103,12 @@ def extract_and_save_dataset_features(
     output_file: str,
     backbone_name: str = "resnet50",
     batch_size: int = 64,
-    device: str = "cuda"
+    device: str = "cuda",
+    image_dirs: Optional[Sequence[Union[str, Path]]] = None,
 ) -> Dict[str, torch.Tensor]:
     """
-    Duyệt danh sách ảnh từ các file JSON sạch, chạy CNN backbone và lưu vào 1 file .pt duy nhất:
-    {str(image_id): tensor_float16 [49, 2048]}.
+    Duyệt danh sách ảnh từ các file JSON sạch, chạy CNN/CLIP backbone và lưu vào 1 file .pt duy nhất:
+    {str(image_id): tensor_float16 [49, D]}.
     """
     if isinstance(json_paths, (str, Path)):
         json_paths = [str(json_paths)]
@@ -104,15 +116,23 @@ def extract_and_save_dataset_features(
     dev = torch.device(device if (device == "cuda" and torch.cuda.is_available()) else "cpu")
     print(f"Thiết bị trích xuất đặc trưng: {dev}")
 
-    # Danh sách thư mục tìm ảnh (ưu tiên image_dir truyền vào, sau đó tự tìm trong train-images / public-test-images)
+    # Danh sách thư mục tìm ảnh (ưu tiên image_dirs/image_dir truyền vào, sau đó tự tìm trong các thư mục chuẩn)
     primary_dir = Path(image_dir)
-    search_dirs = []
-    for candidate in [
-        primary_dir,
+    search_dirs: List[Path] = []
+    candidates = [primary_dir]
+    if image_dirs:
+        candidates.extend(Path(d) for d in image_dirs)
+    candidates.extend([
+        primary_dir.parent / "images",
+        primary_dir.parent / "train-images",
+        primary_dir.parent / "val-images",
+        primary_dir.parent / "test-images",
+        primary_dir.parent / "public-test-images",
         DATA_DIR / "images",
         DATA_DIR / "train-images",
-        DATA_DIR / "public-test-images"
-    ]:
+        DATA_DIR / "public-test-images",
+    ])
+    for candidate in candidates:
         if candidate.exists() and candidate not in search_dirs:
             search_dirs.append(candidate)
 
@@ -149,10 +169,15 @@ def extract_and_save_dataset_features(
 
     print(f"Tổng số ảnh cần trích xuất đặc trưng: {len(unique_items)}")
 
-    encoder = CNNEncoder(backbone=backbone_name, pretrained=True).to(dev)
+    if "clip" in backbone_name.lower():
+        from src.models.clip_encoder import CLIPEncoder
+        encoder = CLIPEncoder(model_name=backbone_name, freeze=True).to(dev)
+        transform = _get_clip_transform(image_size=224)
+    else:
+        encoder = CNNEncoder(backbone=backbone_name, pretrained=True).to(dev)
+        transform = _get_default_transform(image_size=224)
     encoder.eval()
 
-    transform = _get_default_transform(image_size=224)
     dataset = _ImageListDataset(list(unique_items.items()), transform=transform)
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
 

@@ -1,20 +1,5 @@
 project:
-  output_dir: checkpoints/lstm_baseline
-
-dataset:
-  hf_repo_id: <YOUR_USERNAME>/uit-viic-clean
-  revision: main
-  train_json: data/train_clean.json
-  val_json: data/val_clean.json
-  test_json: data/test_clean.json
-  image_dir: data/images
-  vocab_path: data/vocab.json
-  features_file: data/features_resnet50.pt
-  max_len: 25
-  expected_counts:
-    train_images: 2111
-    val_images: 264
-    test_images: 264
+  output_dir: checkpoints/transformer
 
 cache:
   dir: data
@@ -27,7 +12,7 @@ runtime:
   seed: 42
 
 model:
-  profile: resnet50_lstm_baseline
+  profile: resnet50_transformer_decoder
   encoder:
     name: resnet50
     pretrained: true
@@ -38,25 +23,31 @@ model:
     num_spatial_features: 49
     freeze: true
   decoder:
-    name: lstm_baseline
+    name: transformer_decoder
     encoder_dim: 2048
-    embed_dim: 256
-    hidden_dim: 512
-    dropout: 0.5
+    d_model: 512
+    nhead: 8
+    num_decoder_layers: 3
+    dim_feedforward: 1024
+    dropout: 0.2
 
 training:
   vision_training: feature_cache
   batch_size: 64
   gradient_accumulation_steps: 1
-  learning_rate: 0.0004
+  learning_rate: 0.0003
   weight_decay: 1.0e-05
+  label_smoothing: 0.1
+  scheduler: cosine
+  warmup_epochs: 2
+  min_lr_ratio: 0.05
   num_epochs: 25
   alpha_c: 0.0
   grad_clip: 5.0
   log_interval: 200
   num_workers: 2
   pin_memory: true
-  checkpoint_dir: checkpoints/lstm_baseline
+  checkpoint_dir: checkpoints/transformer
   early_stopping:
     patience: 5
     min_delta: 0.1

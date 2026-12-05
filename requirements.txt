@@ -8,3 +8,4 @@ nltk
 pandas
 matplotlib
 pyyaml
+transformers

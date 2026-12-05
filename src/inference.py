@@ -222,12 +222,9 @@ def generate_caption(
     dev = torch.device(device if (device == "cuda" and torch.cuda.is_available()) else "cpu")
     model = model.to(dev).eval()
 
-    # Chuẩn hóa chiều batch:
-    # - [49, 2048] (dim=2) -> [1, 49, 2048]
-    # - [3, H, W]  (dim=3, không phải [1, 49, 2048]) -> [1, 3, H, W]
     if image_or_feature.dim() == 2:
         image_or_feature = image_or_feature.unsqueeze(0)
-    elif image_or_feature.dim() == 3 and image_or_feature.shape[1:] != (49, 2048):
+    elif image_or_feature.dim() == 3 and image_or_feature.shape[0] == 3:
         image_or_feature = image_or_feature.unsqueeze(0)
 
     # Đảm bảo float32 nếu feature được load từ file .pt float16
