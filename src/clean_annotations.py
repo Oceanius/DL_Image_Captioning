@@ -140,24 +140,55 @@ def prepare_dataset(
     work_dir = Path(work_dir) if work_dir is not None else data_dir.parent
 
     if dataset_name == "ktvic":
-        if all((data_dir / f"{n}_data.json").exists() for n in ("train", "test")):
+        img_dst = data_dir / "images"
+        if (data_dir / "train_data.json").exists() and (data_dir / "test_data.json").exists() and img_dst.exists() and any(img_dst.iterdir()):
             print("Dữ liệu KTVIC đã sẵn sàng, bỏ qua bước tải.")
             return
-        raw_ktvic = Path("/kaggle/input")
+
+        kaggle_input = Path("/kaggle/input")
+        if kaggle_input.exists() and list(kaggle_input.rglob("*.json")):
+            raw_ktvic = kaggle_input
+        else:
+            import gdown
+
+            raw_ktvic = work_dir / "ktvic_raw"
+            raw_ktvic.mkdir(parents=True, exist_ok=True)
+            print("Đang tải KTVIC từ Google Drive...")
+            downloaded = gdown.download_folder(
+                id="16e8cd3AKusPS1H-h55JModiINM0og-ke",
+                output=str(raw_ktvic),
+                quiet=False,
+                remaining_ok=True,
+            )
+            if not downloaded:
+                raise RuntimeError(
+                    "Không tải được KTVIC từ Google Drive (hết lượt tải hoặc chưa bật Internet). "
+                    "Hãy upload KTVIC thành Kaggle Dataset và Add Input; hàm này sẽ tự nhận."
+                )
+            for zpath in raw_ktvic.rglob("*.zip"):
+                print(f"Đang giải nén {zpath.name}...")
+                with ZipFile(zpath) as z:
+                    z.extractall(raw_ktvic)
+
         jsons = list(raw_ktvic.rglob("*.json"))
-        assert jsons, "Chưa gắn dataset KTVIC vào /kaggle/input (Kaggle > Add Input)."
+        assert jsons, f"Không tìm thấy file JSON nào trong {raw_ktvic}."
         for split in ("train", "val", "test"):
             match = next((p for p in jsons if split in p.stem.lower()), None)
             if match:
                 shutil.copy(match, data_dir / f"{split}_data.json")
-        img_dst = data_dir / "images"
+                print(f"Đã copy {match.name} -> {split}_data.json")
+
         img_dst.mkdir(parents=True, exist_ok=True)
+        img_count = 0
         for p in raw_ktvic.rglob("*"):
             if p.suffix.lower() in {".jpg", ".jpeg", ".png"}:
                 target = img_dst / p.name
                 if not target.exists():
                     shutil.copy(p, target)
-        print("Đã chuẩn bị KTVIC tại:", data_dir)
+                img_count += 1
+        print(f"Đã chuẩn bị KTVIC tại: {data_dir} ({img_count} ảnh)")
+        if not (data_dir / "val_data.json").exists():
+            print("Lưu ý: KTVIC chưa có val_data.json — run_clean_annotations() sẽ tự chia 90/10 train/val theo image_id.")
         return
 
     if dataset_name != "uit_viic":
