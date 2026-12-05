@@ -1,10 +1,14 @@
 import json
 import random
 import re
+import shutil
 import unicodedata
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.request import urlretrieve
+from zipfile import ZipFile
 
 from pyvi import ViTokenizer
 
@@ -123,6 +127,95 @@ def save_json(data: Dict[str, Any], path: Path) -> None:
     with path.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     print(f"Đã lưu {path.name}: {len(data['images'])} ảnh, {len(data['annotations'])} caption")
+
+
+def prepare_dataset(
+    dataset_name: str,
+    data_dir: Path,
+    work_dir: Optional[Path] = None,
+) -> None:
+    """Tải và sắp xếp dữ liệu thô (UIT-ViIC / KTVIC) vào data_dir/{train,val,test}_data.json + thư mục ảnh."""
+    data_dir = Path(data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    work_dir = Path(work_dir) if work_dir is not None else data_dir.parent
+
+    if dataset_name == "ktvic":
+        if all((data_dir / f"{n}_data.json").exists() for n in ("train", "test")):
+            print("Dữ liệu KTVIC đã sẵn sàng, bỏ qua bước tải.")
+            return
+        raw_ktvic = Path("/kaggle/input")
+        jsons = list(raw_ktvic.rglob("*.json"))
+        assert jsons, "Chưa gắn dataset KTVIC vào /kaggle/input (Kaggle > Add Input)."
+        for split in ("train", "val", "test"):
+            match = next((p for p in jsons if split in p.stem.lower()), None)
+            if match:
+                shutil.copy(match, data_dir / f"{split}_data.json")
+        img_dst = data_dir / "images"
+        img_dst.mkdir(parents=True, exist_ok=True)
+        for p in raw_ktvic.rglob("*"):
+            if p.suffix.lower() in {".jpg", ".jpeg", ".png"}:
+                target = img_dst / p.name
+                if not target.exists():
+                    shutil.copy(p, target)
+        print("Đã chuẩn bị KTVIC tại:", data_dir)
+        return
+
+    if dataset_name != "uit_viic":
+        raise ValueError(f"Dataset không được hỗ trợ: {dataset_name}")
+
+    train_img, test_img = data_dir / "train-images", data_dir / "public-test-images"
+    if all((data_dir / f"{n}_data.json").exists() for n in ("train", "val", "test")) and train_img.exists() and test_img.exists():
+        print("Dữ liệu UIT-ViIC đã sẵn sàng, bỏ qua bước tải.")
+        return
+
+    import gdown
+
+    if list(Path("/kaggle/input").rglob("uitviic_captions_train2017.json")):
+        raw = Path("/kaggle/input")
+    else:
+        raw = work_dir / "uitviic_raw"
+        zip_path = work_dir / "uitviic.zip"
+        if gdown.download(id="1YexKrE6o0UiJhFWpE8M5LKoe6-k3AiM4", output=str(zip_path), quiet=False) is None:
+            raise RuntimeError(
+                "Không tải được từ Google Drive (hết lượt tải hoặc chưa bật Internet). "
+                "Hãy upload UIT-ViIC thành Kaggle Dataset và Add Input; hàm này sẽ tự nhận."
+            )
+        with ZipFile(zip_path) as z:
+            z.extractall(raw)
+
+    splits = {}
+    for name in ("train", "val", "test"):
+        with open(next(raw.rglob(f"uitviic_captions_{name}2017.json")), "r", encoding="utf-8") as f:
+            splits[name] = json.load(f)
+
+    local_images = {p.name: p for p in raw.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}}
+    img_dir = {"train": train_img, "val": train_img, "test": test_img}
+    urls, dests, missing = [], [], []
+    for name, d in splits.items():
+        for im in d["images"]:
+            dest = img_dir[name] / im["file_name"]
+            if dest.exists():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            fname_only = Path(im["file_name"]).name
+            if fname_only in local_images:
+                shutil.copy(local_images[fname_only], dest)
+            elif im.get("coco_url"):
+                urls.append(im["coco_url"])
+                dests.append(str(dest))
+            else:
+                missing.append(im["file_name"])
+    if urls:
+        print(f"Tải {len(urls)} ảnh còn thiếu từ coco_url ...")
+        with ThreadPoolExecutor(16) as ex:
+            list(ex.map(urlretrieve, urls, dests))
+    missing += [d for d in dests if not Path(d).exists()]
+    assert not missing, f"Thiếu {len(missing)} ảnh, ví dụ: {missing[:3]}"
+
+    for name, d in splits.items():
+        with open(data_dir / f"{name}_data.json", "w", encoding="utf-8") as f:
+            json.dump({"images": d["images"], "annotations": d["annotations"]}, f, ensure_ascii=False)
+        print(f"{name:5s}: {len(d['images'])} ảnh / {len(d['annotations'])} caption")
 
 
 def main(
