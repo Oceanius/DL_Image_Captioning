@@ -1,6 +1,6 @@
 dataset:
   name: ktvic
-  hf_repo_id: Ares628/KTVIC_Dataset
+  hf_repo_id: Ares628/DL_Image_captioning
   revision: main
   train_json: data/ktvic/train_clean.json
   val_json: data/ktvic/val_clean.json

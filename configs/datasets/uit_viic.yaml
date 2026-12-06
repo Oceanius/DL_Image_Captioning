@@ -1,6 +1,6 @@
 dataset:
   name: uit_viic
-  hf_repo_id: Ares628/UITVIIC_Dataset
+  hf_repo_id: Ares628/DL_Image_captioning
   revision: main
   train_json: data/uit_viic/train_clean.json
   val_json: data/uit_viic/val_clean.json
