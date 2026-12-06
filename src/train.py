@@ -232,7 +232,9 @@ def train_pipeline(
             nhead=cfg["model"]["decoder"]["nhead"],
             num_layers=cfg["model"]["decoder"].get("num_decoder_layers", 3),
             dim_feedforward=cfg["model"]["decoder"].get("dim_feedforward", 1024),
-            dropout=cfg["model"]["decoder"].get("dropout", 0.2)
+            dropout=cfg["model"]["decoder"].get("dropout", 0.2),
+            use_spatial_pos=bool(cfg["model"]["decoder"].get("use_spatial_pos", False)),
+            spatial_grid=tuple(cfg["model"]["encoder"].get("spatial_grid", (7, 7))),
         )
     elif cfg["model"]["decoder"].get("name") == "lstm_baseline":
         decoder = LSTM_Baseline(

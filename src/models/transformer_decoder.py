@@ -59,6 +59,35 @@ class PositionalEncoding(nn.Module):
         x = x + self.pe[:, :seq_len].to(x.dtype)
         return self.dropout(x)
 
+
+class SpatialPositionalEncoding2D(nn.Module):
+    """2D Learnable Spatial Positional Encoding cho lưới đặc trưng ảnh [H, W] (mặc định 7x7 = 49)."""
+
+    def __init__(self, d_model: int = 512, grid_size: Tuple[int, int] = (7, 7)) -> None:
+        super().__init__()
+        self.grid_h, self.grid_w = int(grid_size[0]), int(grid_size[1])
+        d_row = d_model // 2
+        d_col = d_model - d_row
+        self.row_embed = nn.Embedding(self.grid_h, d_row)
+        self.col_embed = nn.Embedding(self.grid_w, d_col)
+        nn.init.normal_(self.row_embed.weight, mean=0.0, std=d_model ** -0.5)
+        nn.init.normal_(self.col_embed.weight, mean=0.0, std=d_model ** -0.5)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        expected_patches = self.grid_h * self.grid_w
+        if x.size(1) != expected_patches:
+            raise ValueError(
+                f"SpatialPositionalEncoding2D kỳ vọng {expected_patches} patch "
+                f"({self.grid_h}x{self.grid_w}), nhận được {x.size(1)}."
+            )
+        device = x.device
+        rows = torch.arange(self.grid_h, device=device)
+        cols = torch.arange(self.grid_w, device=device)
+        r_emb = self.row_embed(rows).unsqueeze(1).expand(self.grid_h, self.grid_w, -1)
+        c_emb = self.col_embed(cols).unsqueeze(0).expand(self.grid_h, self.grid_w, -1)
+        pos = torch.cat([r_emb, c_emb], dim=-1).reshape(1, expected_patches, -1)
+        return x + pos.to(dtype=x.dtype)
+
 class TransformerCaptionDecoder(nn.Module):
     """Transformer Decoder tuân thủ giao thức 4 hàm thống nhất.
     
@@ -85,7 +114,9 @@ class TransformerCaptionDecoder(nn.Module):
         nhead: int = 8,
         num_layers: int = 3,
         dim_feedforward: int = 1024,
-        dropout: float = 0.2
+        dropout: float = 0.2,
+        use_spatial_pos: bool = False,
+        spatial_grid: Tuple[int, int] = (7, 7),
     ) -> None:
         """
         Khởi tạo lớp chiếu memory, Embedding, PositionalEncoding, TransformerDecoderLayers, Linear fc out.
@@ -110,8 +141,13 @@ class TransformerCaptionDecoder(nn.Module):
         self.encoder_dim = encoder_dim
         self.d_model = d_model
 
-        # Chiếu đặc trưng ảnh ResNet 2048 -> d_model để làm memory cho cross-attention
+        # Chiếu đặc trưng ảnh ResNet/CLIP -> d_model để làm memory cho cross-attention
         self.memory_proj = nn.Linear(encoder_dim, d_model)
+        self.spatial_pos: Optional[SpatialPositionalEncoding2D] = (
+            SpatialPositionalEncoding2D(d_model=d_model, grid_size=spatial_grid)
+            if use_spatial_pos
+            else None
+        )
 
         # Embedding từ; padding_idx giữ vector <pad> bằng 0 và không nhận gradient
         self.embedding = nn.Embedding(vocab_size, d_model, padding_idx=pad_idx)
@@ -235,18 +271,19 @@ class TransformerCaptionDecoder(nn.Module):
         )
         return self.fc_out(out)
 
+    def _project_memory(self, memory: torch.Tensor) -> torch.Tensor:
+        projected = self.memory_proj(memory)
+        if self.spatial_pos is not None:
+            projected = self.spatial_pos(projected)
+        return projected
+
     def init_state(self, memory: torch.Tensor) -> Dict[str, Any]:
         """
-        [1/4] Chiếu memory [B, 49, 2048] → [B, 49, d_model]. Khởi tạo bộ đệm token rỗng.
-        
-        Input:
-            memory (torch.Tensor): [Batch, 49, 2048].
-        Output:
-            Dict[str, Any]: {"projected_memory": [B, 49, d_model], "generated_tokens": None}.
+        [1/4] Chiếu memory [B, 49, D] → [B, 49, d_model] (kèm 2D spatial pos nếu bật).
         """
         self._check_memory(memory)
         return {
-            "projected_memory": self.memory_proj(memory),
+            "projected_memory": self._project_memory(memory),
             "generated_tokens": None
         }
 
@@ -279,7 +316,7 @@ class TransformerCaptionDecoder(nn.Module):
                 f"captions phải có dạng [Batch, Seq_Len] với Seq_Len >= 2, nhận được {tuple(captions.shape)}."
             )
 
-        projected_memory = self.memory_proj(memory)
+        projected_memory = self._project_memory(memory)
         decoder_input = captions[:, :-1]
         logits = self._decode(decoder_input, projected_memory)
         return logits, None
@@ -308,7 +345,7 @@ class TransformerCaptionDecoder(nn.Module):
         projected_memory = state.get("projected_memory")
         if projected_memory is None:
             self._check_memory(memory)
-            projected_memory = self.memory_proj(memory)
+            projected_memory = self._project_memory(memory)
 
         # [Batch] -> [Batch, 1]
         new_token = input_tokens.reshape(-1, 1)
