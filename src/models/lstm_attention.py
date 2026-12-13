@@ -11,12 +11,7 @@ class Attention(nn.Module):
         self.decoder_att = nn.Linear(decoder_dim, attention_dim)
         self.full_att = nn.Linear(attention_dim, 1)
 
-
-    # Hàm forward
-    # Input: encoder_out (torch.Tensor): Tensor đặc trưng từ CNN với shape (batch_size, num_patches, encoder_dim)
-    #        decoder_hidden (torch.Tensor): Tensor trạng thái ẩn từ LSTM với shape (batch_size, decoder_dim)
-    # Output: context (torch.Tensor): Tensor ngữ cảnh với shape (batch_size, encoder_dim)
-    #         alpha (torch.Tensor): Tensor trọng số chú ý với shape (batch_size, num_patches)
+    #nhan hidden state va tensor feature, tra ve context vector va alpha
     def forward(self, encoder_out: torch.Tensor, decoder_hidden: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         att1 = self.encoder_att(encoder_out)
         att2 = self.decoder_att(decoder_hidden)
@@ -27,15 +22,15 @@ class Attention(nn.Module):
 
 
 class LSTM_Attention(nn.Module):
-    def __init__(self, vocab_size: int, embed_dim: int = 256, encoder_dim: int = 2048, decoder_dim: int = 512, attention_dim: int = 256, dropout: float = 0.5, use_spatial_encoding: bool = False) -> None:
+    def __init__(self, vocab_size: int, embed_dim: int = 256, encoder_dim: int = 2048, decoder_dim: int = 512, attention_dim: int = 256, dropout: float = 0.5, use_spatial_pos: bool = False, spatial_grid: Tuple[int, int] = (7, 7)) -> None:
         super().__init__()
         self.encoder_dim = encoder_dim
         self.decoder_dim = decoder_dim
         self.embed_dim = embed_dim
         self.vocab_size = vocab_size
 
-        if use_spatial_encoding:
-            self.spatial_encoding = SpatialPositionalEncoding2D(encoder_dim)
+        if use_spatial_pos:
+            self.spatial_pos = SpatialPositionalEncoding2D(encoder_dim, grid_size=spatial_grid)
 
         self.dropout = nn.Dropout(dropout)
         self.attention = Attention(encoder_dim, decoder_dim, attention_dim)

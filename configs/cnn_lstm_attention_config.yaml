@@ -29,7 +29,7 @@ model:
     hidden_dim: 512
     attention_dim: 256
     dropout: 0.5
-    use_spatial_encoding: true
+    use_spatial_pos: true
 
 training:
   vision_training: feature_cache

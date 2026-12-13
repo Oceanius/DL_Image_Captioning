@@ -252,7 +252,8 @@ def train_pipeline(
             decoder_dim=cfg["model"]["decoder"]["hidden_dim"],
             attention_dim=cfg["model"]["decoder"]["attention_dim"],
             dropout=cfg["model"]["decoder"]["dropout"],
-            use_spatial_encoding=bool(cfg["model"]["decoder"].get("use_spatial_encoding", False))
+            use_spatial_pos=bool(cfg["model"]["decoder"].get("use_spatial_pos", False)),
+            spatial_grid=tuple(cfg["model"]["encoder"].get("spatial_grid", (7, 7)))
         )
     
     model = Captioner(

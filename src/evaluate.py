@@ -44,7 +44,7 @@ def run_evaluation(
         encoder_dim=2048,
         decoder_dim=512,
         attention_dim=256,
-        use_spatial_encoding=lstm_spatial
+        use_spatial_pos=lstm_spatial
     )
     model_lstm = Captioner(encoder=torch.nn.Identity(), decoder=decoder_lstm).to(device)
     load_checkpoint(cnn_lstm_ckpt, model_lstm, device=str(device))
@@ -57,7 +57,7 @@ def run_evaluation(
         nhead=8,
         num_layers=3,
         dim_feedforward=1024,
-        use_spatial_encoding=transformer_spatial
+        use_spatial_pos=transformer_spatial
     )
     model_tf = Captioner(encoder=torch.nn.Identity(), decoder=decoder_tf).to(device)
     load_checkpoint(transformer_ckpt, model_tf, device=str(device))
