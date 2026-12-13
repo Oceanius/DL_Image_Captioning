@@ -24,7 +24,9 @@ def run_evaluation(
     vocab_path: str,
     features_path: str,
     beam_size: int = 5,
-    device: str = "cuda"
+    device: str = "cuda",
+    lstm_spatial: bool = False,
+    transformer_spatial: bool = False
 ) -> pd.DataFrame:
     device = torch.device(device if torch.cuda.is_available() else "cpu")
     vocab = Vocabulary.from_json(vocab_path)
@@ -41,7 +43,8 @@ def run_evaluation(
         embed_dim=256,
         encoder_dim=2048,
         decoder_dim=512,
-        attention_dim=256
+        attention_dim=256,
+        use_spatial_encoding=lstm_spatial
     )
     model_lstm = Captioner(encoder=torch.nn.Identity(), decoder=decoder_lstm).to(device)
     load_checkpoint(cnn_lstm_ckpt, model_lstm, device=str(device))
@@ -53,7 +56,8 @@ def run_evaluation(
         d_model=512,
         nhead=8,
         num_layers=3,
-        dim_feedforward=1024
+        dim_feedforward=1024,
+        use_spatial_encoding=transformer_spatial
     )
     model_tf = Captioner(encoder=torch.nn.Identity(), decoder=decoder_tf).to(device)
     load_checkpoint(transformer_ckpt, model_tf, device=str(device))
@@ -73,25 +77,3 @@ def run_evaluation(
     df = pd.DataFrame(data)
     return df
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--cnn_lstm_ckpt", type=str, default="checkpoints/cnn_lstm/best_model.pth.tar")
-    parser.add_argument("--transformer_ckpt", type=str, default="checkpoints/transformer/best_model.pth.tar")
-    parser.add_argument("--test_json", type=str, default="data/test_clean.json")
-    parser.add_argument("--vocab_path", type=str, default="data/vocab.json")
-    parser.add_argument("--features_path", type=str, default="data/features_resnet50.pt")
-    parser.add_argument("--beam_size", type=int, default=5)
-    args = parser.parse_args()
-    
-    df = run_evaluation(
-        cnn_lstm_ckpt=args.cnn_lstm_ckpt,
-        transformer_ckpt=args.transformer_ckpt,
-        test_json=args.test_json,
-        vocab_path=args.vocab_path,
-        features_path=args.features_path,
-        beam_size=args.beam_size
-    )
-    print(df.to_string(index=False))
-
-if __name__ == "__main__":
-    main()

@@ -2,6 +2,7 @@ from typing import Tuple, Dict, Any, Optional
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from src.models.transformer_decoder import SpatialPositionalEncoding2D
 
 class Attention(nn.Module):
     def __init__(self, encoder_dim: int = 2048, decoder_dim: int = 512, attention_dim: int = 256) -> None:
@@ -26,12 +27,15 @@ class Attention(nn.Module):
 
 
 class LSTM_Attention(nn.Module):
-    def __init__(self, vocab_size: int, embed_dim: int = 256, encoder_dim: int = 2048, decoder_dim: int = 512, attention_dim: int = 256, dropout: float = 0.5) -> None:
+    def __init__(self, vocab_size: int, embed_dim: int = 256, encoder_dim: int = 2048, decoder_dim: int = 512, attention_dim: int = 256, dropout: float = 0.5, use_spatial_encoding: bool = False) -> None:
         super().__init__()
         self.encoder_dim = encoder_dim
         self.decoder_dim = decoder_dim
         self.embed_dim = embed_dim
         self.vocab_size = vocab_size
+
+        if use_spatial_encoding:
+            self.spatial_encoding = SpatialPositionalEncoding2D(encoder_dim)
 
         self.dropout = nn.Dropout(dropout)
         self.attention = Attention(encoder_dim, decoder_dim, attention_dim)
@@ -43,27 +47,26 @@ class LSTM_Attention(nn.Module):
         self.fc = nn.Linear(decoder_dim, vocab_size)
 
 
-    # Hàm khởi tạo trạng thái ẩn của LSTM dựa trên đặc trưng từ CNN
-    # Input: memory (torch.Tensor): Tensor đặc trưng từ CNN với shape (batch_size, num_patches, encoder_dim)
-    # Output: hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn h và c với shape (batch_size, decoder_dim)
+    #ham khoi tao init state, input la tensor dac trung [batch_size, so patch(49), encoder_dim]
+    #output la dict hidden_state chua h va c voi shape [batch_size, decoder_dim]
     def init_state(self, memory: torch.Tensor) -> Dict[str, Any]:
         mean_memory = memory.mean(dim=1)
         h_0 = torch.tanh(self.init_h(mean_memory))
         c_0 = torch.tanh(self.init_c(mean_memory))
         return {"h": h_0, "c": c_0}
 
+    #Ham them khong gian vi tri
+    def _add_spatial(self, memory: torch.Tensor) -> torch.Tensor:
+        return memory if self.spatial_encoding is None else self.spatial_encoding(memory)
 
-    # Hàm thực hiện một bước dự đoán từ LSTM có attention
-    # Input: input_tokens (torch.Tensor): Tensor token đầu vào với shape (batch_size,)
-    #        hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn h và c với shape (batch_size, decoder_dim)
-    #        memory (torch.Tensor): Tensor đặc trưng từ CNN với shape (batch_size, num_patches, encoder_dim)
-    # Output: logits (torch.Tensor): Tensor xác suất dự đoán với shape (batch_size, vocab_size)
-    #         new_hidden_state (Dict[str, torch.Tensor]): Dictionary chứa trạng thái ẩn mới h và c với shape (batch_size, decoder_dim) và alpha (trọng số chú ý)
+    # Ham step
+    # Output: logits va hidden state moi
     def step(self, input_tokens: torch.Tensor, hidden_state: Dict[str, Any], memory: torch.Tensor) -> Tuple[torch.Tensor, Dict[str, Any]]:
         embedding = self.embedding(input_tokens)
         h = hidden_state["h"]
         c = hidden_state["c"]
 
+        memory = self._add_spatial(memory)
         context, alpha = self.attention(memory, h)
         lstm_input = torch.cat([embedding, context], dim=1)
         h_new, c_new = self.lstm(lstm_input, (h, c))
