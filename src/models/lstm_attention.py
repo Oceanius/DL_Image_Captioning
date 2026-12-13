@@ -52,7 +52,7 @@ class LSTM_Attention(nn.Module):
 
     #Ham them khong gian vi tri
     def _add_spatial(self, memory: torch.Tensor) -> torch.Tensor:
-        return memory if self.spatial_encoding is None else self.spatial_encoding(memory)
+        return memory if self.spatial_pos is None else self.spatial_pos(memory)
 
     # Ham step
     # Output: logits va hidden state moi
