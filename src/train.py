@@ -191,15 +191,21 @@ def train_pipeline(
         )
         encoder = nn.Identity()
     else:
+        backbone_name = cfg["model"]["encoder"].get(
+            "name", cfg["model"]["encoder"].get("backbone", "resnet50")
+        )
+        if "clip" in backbone_name.lower():
+            raise FileNotFoundError(
+                "CLIP training requires pre-extracted image features. "
+                "Run `python -m src.extract_features --dataset-config "
+                "<dataset.yaml> --backbone clip` first."
+            )
         train_ds = CocoCaptionDataset(
             json_path=cfg["dataset"]["train_json"],
             img_dir=cfg["dataset"]["image_dir"],
             vocab=vocab,
             max_len=cfg["dataset"]["max_len"],
             image_dirs=image_dirs,
-        )
-        backbone_name = cfg["model"]["encoder"].get(
-            "name", cfg["model"]["encoder"].get("backbone", "resnet50")
         )
         encoder = CNNEncoder(
             backbone=backbone_name,

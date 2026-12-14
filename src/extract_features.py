@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -9,6 +10,7 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import models, transforms
 from PIL import Image
 from tqdm import tqdm
+import yaml
 
 
 CURRENT_DIR = Path(__file__).resolve().parent
@@ -201,19 +203,97 @@ def extract_and_save_dataset_features(
     return features_dict
 
 
+def _resolve_project_path(value: Union[str, Path]) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Extract feature caches for the splits in a dataset YAML."
+    )
+    parser.add_argument("--dataset-config", required=True, help="Dataset YAML path.")
+    parser.add_argument(
+        "--backbone",
+        choices=("resnet50", "clip"),
+        default="resnet50",
+        help="Encoder to extract: resnet50 or clip.",
+    )
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+    )
+    parser.add_argument(
+        "--output-file",
+        default=None,
+        help="Output .pt path (default: use features_dir from the dataset YAML).",
+    )
+    args = parser.parse_args()
+
+    config_path = _resolve_project_path(args.dataset_config)
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Không tìm thấy dataset config: {config_path}")
+    with config_path.open("r", encoding="utf-8") as file:
+        raw_config = yaml.safe_load(file) or {}
+    dataset_config = raw_config.get("dataset", raw_config)
+
+    required_keys = ("train_json", "val_json", "test_json", "image_dir")
+    missing = [key for key in required_keys if not dataset_config.get(key)]
+    if missing:
+        raise ValueError(
+            f"Dataset config thiếu các khóa bắt buộc: {', '.join(missing)}"
+        )
     json_splits = [
-        str(DATA_DIR / "train_clean.json"),
-        str(DATA_DIR / "val_clean.json"),
-        str(DATA_DIR / "test_clean.json")
+        _resolve_project_path(dataset_config[key])
+        for key in ("train_json", "val_json", "test_json")
     ]
+    for json_path in json_splits:
+        if not json_path.is_file():
+            raise FileNotFoundError(f"Không tìm thấy JSON split: {json_path}")
+
+    image_dir = _resolve_project_path(dataset_config["image_dir"])
+    if not image_dir.is_dir():
+        raise FileNotFoundError(f"Không tìm thấy thư mục ảnh: {image_dir}")
+    image_dirs = [
+        _resolve_project_path(path)
+        for path in dataset_config.get("image_dirs", [])
+    ]
+
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("Đã chọn CUDA nhưng PyTorch không phát hiện GPU CUDA.")
+    device = (
+        "cuda" if args.device == "auto" and torch.cuda.is_available()
+        else "cpu" if args.device == "auto"
+        else args.device
+    )
+
+    if args.backbone == "clip":
+        backbone_name = "openai/clip-vit-base-patch32"
+        feature_filename = "features_clip_vit_b32.pt"
+    else:
+        backbone_name = "resnet50"
+        feature_filename = "features_resnet50.pt"
+
+    if args.output_file:
+        output_file = _resolve_project_path(args.output_file)
+    else:
+        features_dir = dataset_config.get("features_dir")
+        if not features_dir:
+            raise ValueError(
+                "Dataset config cần khai báo features_dir hoặc dùng --output-file."
+            )
+        output_file = _resolve_project_path(features_dir) / feature_filename
+
     extract_and_save_dataset_features(
-        json_paths=json_splits,
-        image_dir=str(DATA_DIR / "images"),
-        output_file=str(DATA_DIR / "features_resnet50.pt"),
-        backbone_name="resnet50",
-        batch_size=32,
-        device="cuda"
+        json_paths=[str(path) for path in json_splits],
+        image_dir=str(image_dir),
+        image_dirs=image_dirs,
+        output_file=str(output_file),
+        backbone_name=backbone_name,
+        batch_size=args.batch_size,
+        device=device,
     )
 
 
