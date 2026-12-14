@@ -1,0 +1,14 @@
+dataset:
+  name: flickr30k_vi
+  train_json: data/flickr30k_vi/train_clean.json
+  val_json: data/flickr30k_vi/val_clean.json
+  test_json: data/flickr30k_vi/test_clean.json
+  image_dir: data/flickr30k_vi/images
+  image_dirs:
+    - data/flickr30k_vi/images
+    - data/flickr30k_vi/train-images
+    - data/flickr30k_vi/val-images
+    - data/flickr30k_vi/test-images
+  vocab_path: data/flickr30k_vi/vocab.json
+  features_dir: data/flickr30k_vi
+  max_len: 30
