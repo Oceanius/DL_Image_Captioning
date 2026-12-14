@@ -1,5 +1,7 @@
 dataset:
   name: flickr30k_vi
+  hf_repo_id: ai-enthusiasm-community/Flickr30k
+  revision: 236302145e61f12daaf86461703ad3bc94f814ef
   train_json: data/flickr30k_vi/train_clean.json
   val_json: data/flickr30k_vi/val_clean.json
   test_json: data/flickr30k_vi/test_clean.json
@@ -7,5 +9,5 @@ dataset:
   image_dirs:
     - data/flickr30k_vi/images
   vocab_path: data/flickr30k_vi/vocab.json
-  features_dir: data/flickr30k_vi
+  features_dir: data/flickr30k_vi/features
   max_len: 30
