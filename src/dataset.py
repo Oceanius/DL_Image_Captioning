@@ -170,7 +170,7 @@ class PreExtractedFeatureDataset(Dataset):
             raise FileNotFoundError(f"Không tìm thấy JSON: {self.json_path}")
 
         self.features_dict: Dict[str, torch.Tensor] = torch.load(
-            self.features_path, map_location="cpu"
+            self.features_path, map_location="cpu", mmap=True
         )
         self._json_stem = self.json_path.stem
 
@@ -268,7 +268,7 @@ class EvalDataset(Dataset):
         if self.features_path is not None:
             if not self.features_path.exists():
                 raise FileNotFoundError(f"Không tìm thấy file đặc trưng: {self.features_path}")
-            self.features_dict = torch.load(self.features_path, map_location="cpu")
+            self.features_dict = torch.load(self.features_path, map_location="cpu", mmap=True)
 
         if not self.json_path.exists():
             raise FileNotFoundError(f"Không tìm thấy JSON: {self.json_path}")
