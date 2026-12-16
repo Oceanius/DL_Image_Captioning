@@ -192,9 +192,85 @@ def prepare_dataset(
         return
 
     if dataset_name == "flickr30k_vi":
-        from src.flickr30k_vi import download
+        img_dst = data_dir / "images"
+        if (
+            all((data_dir / f"{n}_data.json").exists() for n in ("train", "val", "test"))
+            and img_dst.exists()
+            and any(img_dst.iterdir())
+        ):
+            print("Dữ liệu Flickr30k-Vi đã sẵn sàng, bỏ qua bước tải.")
+            return
 
-        download(data_dir)
+        try:
+            from datasets import load_dataset
+        except ImportError as exc:
+            raise ImportError(
+                "Thiếu thư viện datasets. Cài bằng: pip install datasets"
+            ) from exc
+        from io import BytesIO
+        from PIL import Image
+
+        hf_repo = "ai-enthusiasm-community/Flickr30k"
+        hf_rev = "236302145e61f12daaf86461703ad3bc94f814ef"
+        print(f"Đang tải Flickr30k-Vi từ HuggingFace ({hf_repo})...")
+        ds = load_dataset(hf_repo, revision=hf_rev, split="train")
+
+        total = len(ds)
+        val_size = int(total * 0.05)
+        test_size = int(total * 0.05)
+        train_size = total - val_size - test_size
+
+        indices = list(range(total))
+        random.Random(42).shuffle(indices)
+
+        img_dst.mkdir(parents=True, exist_ok=True)
+        splits = {
+            name: {"images": [], "annotations": []}
+            for name in ("train", "val", "test")
+        }
+        seen_ids = set()
+
+        for pos, idx in enumerate(indices):
+            row = ds[idx]
+            image_uid = str(row.get("image_uid", "")).strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", image_uid) or image_uid in seen_ids:
+                continue
+            seen_ids.add(image_uid)
+
+            val = row.get("image")
+            if isinstance(val, Image.Image):
+                img = val.convert("RGB")
+            elif isinstance(val, dict) and val.get("bytes") is not None:
+                with Image.open(BytesIO(val["bytes"])) as im:
+                    img = im.convert("RGB")
+            elif isinstance(val, dict) and val.get("path"):
+                with Image.open(val["path"]) as im:
+                    img = im.convert("RGB")
+            else:
+                continue
+
+            fname = f"{image_uid}.jpg"
+            dest = img_dst / fname
+            if not dest.exists():
+                img.save(dest, format="JPEG", quality=95)
+
+            split_name = (
+                "train" if pos < train_size
+                else "val" if pos < train_size + val_size
+                else "test"
+            )
+            splits[split_name]["images"].append({"id": image_uid, "file_name": fname})
+            for cap in (row.get("caption_vi") or []):
+                if isinstance(cap, str) and cap.strip():
+                    splits[split_name]["annotations"].append({
+                        "image_id": image_uid,
+                        "caption": cap,
+                    })
+
+        for name, d in splits.items():
+            with open(data_dir / f"{name}_data.json", "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+            print(f"{name:5s}: {len(d['images'])} ảnh / {len(d['annotations'])} caption")
         return
 
     if dataset_name != "uit_viic":

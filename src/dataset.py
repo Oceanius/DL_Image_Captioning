@@ -385,6 +385,8 @@ def get_eval_dataloader(
 UITViICDataset = CocoCaptionDataset
 CaptionDataset = CocoCaptionDataset
 KTVICDataset = CocoCaptionDataset
+Flickr30kDataset = CocoCaptionDataset
+Flickr30kViDataset = CocoCaptionDataset
 
 
 if __name__ == "__main__":
