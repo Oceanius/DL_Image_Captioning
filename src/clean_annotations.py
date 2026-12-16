@@ -191,6 +191,12 @@ def prepare_dataset(
             print("Lưu ý: KTVIC chưa có val_data.json — run_clean_annotations() sẽ tự chia 90/10 train/val theo image_id.")
         return
 
+    if dataset_name == "flickr30k_vi":
+        from src.flickr30k_vi import download
+
+        download(data_dir)
+        return
+
     if dataset_name != "uit_viic":
         raise ValueError(f"Dataset không được hỗ trợ: {dataset_name}")
 
