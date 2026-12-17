@@ -11,7 +11,7 @@ class Attention(nn.Module):
         self.decoder_att = nn.Linear(decoder_dim, attention_dim)
         self.full_att = nn.Linear(attention_dim, 1)
 
-    #nhan hidden state va tensor feature, tra ve context vector va alpha
+    # nhận hidden state và tensor feature, trả về context vector và alpha
     def forward(self, encoder_out: torch.Tensor, decoder_hidden: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         att1 = self.encoder_att(encoder_out)
         att2 = self.decoder_att(decoder_hidden)
@@ -42,21 +42,21 @@ class LSTM_Attention(nn.Module):
         self.fc = nn.Linear(decoder_dim, vocab_size)
 
 
-    #ham khoi tao init state, input la tensor dac trung [batch_size, so patch(49), encoder_dim]
-    #output la dict hidden_state chua h va c voi shape [batch_size, decoder_dim]
+    # hàm khởi tạo init state, input là tensor đặc trưng [batch_size, so patch(49), encoder_dim]
+    # output là dict hidden_state chứa h và c với shape [batch_size, decoder_dim]
     def init_state(self, memory: torch.Tensor) -> Dict[str, Any]:
         mean_memory = memory.mean(dim=1)
         h_0 = torch.tanh(self.init_h(mean_memory))
         c_0 = torch.tanh(self.init_c(mean_memory))
         return {"h": h_0, "c": c_0}
 
-    #Ham them khong gian vi tri
+    # Hàm thêm không gian vị trí
     def _add_spatial(self, memory):
         sp = getattr(self, "spatial_pos", None)
         return memory if sp is None else sp(memory)
 
-    # Ham step
-    # Output: logits va hidden state moi
+    # Hàm step
+    # Output: logits và hidden state mới
     def step(self, input_tokens: torch.Tensor, hidden_state: Dict[str, Any], memory: torch.Tensor) -> Tuple[torch.Tensor, Dict[str, Any]]:
         embedding = self.embedding(input_tokens)
         h = hidden_state["h"]

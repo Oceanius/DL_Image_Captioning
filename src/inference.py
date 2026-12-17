@@ -17,7 +17,7 @@ except ImportError:
     try:
         from models.captioner import Captioner
     except ImportError:
-        Captioner = nn.Module  # Fallback để chạy được trước khi Người 2 tạo file captioner.py
+        Captioner = nn.Module
 
 try:
     from src.vocab import Vocabulary

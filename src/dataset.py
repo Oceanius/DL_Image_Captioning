@@ -381,7 +381,6 @@ def get_eval_dataloader(
     )
 
 
-# Alias tương thích ngược nếu code cũ vẫn gọi các tên trước đây
 UITViICDataset = CocoCaptionDataset
 CaptionDataset = CocoCaptionDataset
 KTVICDataset = CocoCaptionDataset
