@@ -1,0 +1,465 @@
+\documentclass[11pt]{article}
+
+\usepackage[preprint]{acl}
+\usepackage{microtype}
+\usepackage[vietnamese]{babel}
+\babelfont{rm}{TeXGyreTermesX}
+\addto\captionsvietnamese{\renewcommand{\abstractname}{Tóm tắt}\renewcommand{\refname}{Tài liệu tham khảo}}
+\setcitestyle{numbers,square,comma,sort&compress}
+\makeatletter
+\renewcommand\thebibliography[1]{\section*{Tài liệu tham khảo}%
+  \list{\@biblabel{\the\c@NAT@ctr}}{\@bibsetup{#1}\global\c@NAT@ctr\z@}%
+  \def\newblock{\hskip .11em plus .33em minus -.07em}%
+  \sloppy\clubpenalty4000\widowpenalty4000\sfcode`\.=1000\relax}
+\makeatother
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+
+\newcommand{\pos}[1]{\textbf{#1}}
+\newcommand{\ci}[2]{{\scriptsize[#1;\,#2]}}
+
+\title{Chú thích ảnh tiếng Việt\\
+Phân tích thực nghiệm một số yếu tố ảnh hưởng\\
+đến sinh mô tả ảnh tiếng Việt}
+
+\author{Lê Đỗ Tùng Dương \\ MSV: 24022304 \And
+  Lê Công Minh \\ MSV: 24022402 \And
+  Trần Duy Hoàng \\ MSV: 24022340 \AND
+  \normalfont Trường Đại học Công nghệ, Đại học Quốc gia Hà Nội}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Với dữ liệu chú thích ảnh tiếng Việt còn hạn chế, việc chọn kiến trúc mô hình phù hợp trở nên rất quan trọng. Báo cáo này so sánh tác động của bộ mã hóa ảnh, bộ giải mã và dữ liệu trên cùng tác vụ. Nhóm đã huấn luyện 18 cấu hình trên ba bộ dữ liệu UIT-ViIC, KTVIC và Flickr30k-Vi, kết hợp hai encoder đóng băng là ResNet-50 và CLIP ViT-B/32 cùng các decoder LSTM, LSTM có attention và Transformer. Kết quả cho thấy encoder là yếu tố quan trọng nhất: thay ResNet-50 bằng CLIP giúp CIDEr tăng từ 10.6 đến 30.1 điểm trong mọi trường hợp. Ngược lại, khác biệt giữa các decoder khá nhỏ và không nhất quán; Transformer chỉ vượt LSTM-Attention một cách rõ ràng khi dùng CLIP trên bộ dữ liệu lớn nhất. Ngoài ra, điểm số cao trên UIT-ViIC phần lớn đến từ việc mô hình lặp lại nguyên văn các câu có sẵn trong tập huấn luyện, nên cần thận trọng khi đánh giá trên những bộ dữ liệu nhỏ.
+\end{abstract}
+
+%======================================================================
+\section{Giới thiệu}
+%======================================================================
+
+Sinh chú thích ảnh (Image captioning) là bài toán tự động viết một câu mô tả nội dung của ảnh. Mô hình phải nhận ra các đối tượng, thuộc tính và mối quan hệ giữa chúng, rồi diễn đạt lại thành một câu hoàn chỉnh. Bài toán có nhiều ứng dụng thực tế như hỗ trợ người khiếm thị hay tìm kiếm ảnh bằng văn bản. Các mô hình chú thích ảnh bằng tiếng Anh rất phát triển: từ mô hình CNN--LSTM \citep{vinyals2015show}, đến cơ chế attention \citep{xu2015show}, rồi Transformer và các mô hình thị giác--ngôn ngữ (vision-language model, VLM) được pretrain trên lượng dữ liệu khổng lồ \citep{cornia2020meshed,li2022blip,li2023blip2}. Ngược lại, với tiếng Việt, các bộ dữ liệu như UIT-ViIC \citep{lam2020uitviic} hay KTVIC \citep{pham2024ktvic} chỉ có vài nghìn ảnh và thường giới hạn trong một miền hẹp. Bên cạnh đó, tiếng Việt cũng cần được xử lý riêng ở khâu tách từ, vì một từ có thể gồm nhiều âm tiết.
+
+Khi dữ liệu ít, việc chọn thành phần cho mô hình càng trở nên quan trọng. Trong báo cáo này, nhóm thực hiện một loạt thí nghiệm có kiểm soát xoay quanh bốn câu hỏi: (RQ1) thay ResNet-50 bằng CLIP ảnh hưởng thế nào đến chất lượng và độ đa dạng của câu mô tả; (RQ2) giữa LSTM-Attention và Transformer, mô hình nào tốt hơn, và câu trả lời có thay đổi theo encoder hay bộ dữ liệu không; (RQ3) quy mô và độ đa dạng của dữ liệu liên quan thế nào đến hành vi của mô hình và độ tin cậy của việc đánh giá; (RQ4) một encoder mạnh có bù đắp được cho việc thiếu dữ liệu không.
+
+Để trả lời các câu hỏi này, nhóm huấn luyện và đánh giá 18 cấu hình (ba bộ dữ liệu, hai encoder, bốn biến thể decoder) trong cùng một quy trình. Ngoài các metric thông dụng, nhóm dùng thêm kiểm định bootstrap và thống kê độ đa dạng của câu sinh ra để phân tích kết quả kỹ hơn. Mã nguồn, checkpoint và toàn bộ dự đoán của các mô hình đều được công khai.\footnote{Mã nguồn: \url{https://github.com/Oceanius/DL_Image_Captioning}; dữ liệu đã xử lý, checkpoint và dự đoán: \url{https://huggingface.co/datasets/Ares628/DL_Image_captioning}.}
+
+%======================================================================
+\section{Các công trình liên quan}
+%======================================================================
+
+\paragraph{Vision-Language Models.}
+Hướng học biểu diễn chung cho ảnh và văn bản đã chuyển dần từ các mô hình dùng đặc trưng vùng đối tượng như Oscar \citep{li2020oscar} sang học tương phản (contrastive learning) trên hàng trăm triệu cặp ảnh--văn bản. CLIP \citep{radford2021learning} huấn luyện đồng thời một encoder ảnh và một encoder văn bản sao cho ảnh và câu mô tả tương ứng nằm gần nhau trong cùng một không gian. Vì vậy, đặc trưng ảnh của CLIP vốn đã mang thông tin ngữ nghĩa gắn với ngôn ngữ. Các mô hình sau này kết hợp encoder ảnh với mô hình ngôn ngữ lớn: BLIP \citep{li2022blip} và BLIP-2 \citep{li2023blip2} vừa hiểu vừa sinh được văn bản, còn Flamingo \citep{alayrac2022flamingo} và LLaVA \citep{liu2023visual} hướng tới hội thoại đa phương thức. \citet{shen2022much} cho thấy chỉ cần thay encoder truyền thống bằng CLIP là nhiều tác vụ thị giác--ngôn ngữ đã được cải thiện. Tuy vậy, VLM vẫn còn yếu trong việc hiểu quan hệ không gian \citep{kamath2023whats}, và phần lớn chỉ được huấn luyện, đánh giá trên tiếng Anh.
+
+\paragraph{Image Captioning.}
+Kiến trúc encoder--decoder dùng CNN và LSTM \citep{vinyals2015show,karpathy2015deep} là nền móng của các mô hình sinh mô tả ảnh hiện đại. \citet{xu2015show} thêm attention trên lưới đặc trưng, giúp decoder tập trung vào vùng ảnh liên quan ở mỗi bước sinh từ. Sau đó, \citet{anderson2018bottom} dùng đặc trưng vùng từ bộ phát hiện đối tượng, \citet{rennie2017self} tối ưu trực tiếp CIDEr bằng học tăng cường, còn \citet{cornia2020meshed} dùng Transformer cho cả encoder lẫn decoder. ClipCap \citep{mokady2021clipcap} cho thấy chỉ cần nối đặc trưng CLIP với một mô hình ngôn ngữ là đã sinh được mô tả tốt. Tổng quan chi tiết có thể xem trong \citet{stefanini2023show}. Với tiếng Việt, UIT-ViIC \citep{lam2020uitviic} gồm khoảng 3.850 ảnh thể thao lấy từ MS-COCO \citep{lin2014microsoft}, mỗi ảnh có 5 chú thích; KTVIC \citep{pham2024ktvic} tập trung vào ảnh đời sống hằng ngày. Các công trình này chủ yếu báo cáo mô hình cơ sở trên chính bộ dữ liệu của mình, chưa so sánh giữa nhiều bộ dữ liệu.
+
+\paragraph{Học biểu diễn thị giác và encoder pretrain.}
+ResNet \citep{he2016deep} pretrain có giám sát trên ImageNet \citep{deng2009imagenet} từng là lựa chọn mặc định cho encoder trong nhiều tác vụ. \citet{kornblith2019better} chỉ ra rằng mô hình càng chính xác trên ImageNet thì thường chuyển giao càng tốt, còn \citet{sun2017revisiting} cho thấy hiệu năng tăng theo lượng dữ liệu pretrain. Vision Transformer \citep{dosovitskiy2021image} chia ảnh thành các patch rồi xử lý bằng Transformer; kiến trúc này đặc biệt hiệu quả khi được pretrain trên dữ liệu rất lớn, như trường hợp của CLIP. Báo cáo này so sánh trực tiếp hai kiểu biểu diễn trên (học có giám sát trên ImageNet và học tương phản ảnh--văn bản) cho bài toán sinh mô tả tiếng Việt với dữ liệu hạn chế.
+
+%======================================================================
+\section{Phương pháp}
+%======================================================================
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=5mm,
+  box/.style={draw, rounded corners=3pt, align=center, font=\small, minimum height=9mm, inner sep=4pt},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  snow/.pic={\foreach \a in {0,60,120}{\draw[line width=0.7pt, rotate=\a] (-1.6mm,0)--(1.6mm,0);
+      \foreach \s in {-1,1}{\draw[line width=0.5pt, rotate=\a] (\s*1.0mm,0)--++(\s*0.5mm,0.45mm) (\s*1.0mm,0)--++(\s*0.5mm,-0.45mm);}}}]
+\node[box] (img) {Ảnh};
+\node[box, fill=cyan!8, right=of img, minimum width=24mm] (enc) {Visual encoder\\{\footnotesize(đóng băng)}};
+\node[box, fill=orange!10, right=of enc] (dec) {Decoder};
+\node[box, right=of dec] (cap) {Caption};
+\filldraw[fill=white, draw=cyan!60!black, line width=0.6pt] (enc.north east) circle (2.6mm);
+\pic[cyan!60!black] at (enc.north east) {snow};
+\draw[arr] (img) -- (enc);
+\draw[arr] (enc) -- (dec);
+\draw[arr] (dec) -- (cap);
+\end{tikzpicture}}
+\caption{Kiến trúc tổng quát. Visual encoder (ResNet-50 hoặc CLIP ViT-B/32) được đóng băng; chỉ decoder (LSTM, LSTM-Attention hoặc Transformer) được huấn luyện.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Phát biểu bài toán}
+Cho một ảnh $I$, mục tiêu của bài toán là sinh ra câu mô tả $Y=(y_1,\dots,y_T)$, trong đó mỗi $y_t$ là một từ thuộc tập từ vựng $\mathcal{V}$. Ảnh $I$ được đưa qua encoder $f$, thu được tập đặc trưng không gian $V=f(I)=\{v_1,\dots,v_{49}\}$, $v_i\in\mathbb{R}^{D}$, tương ứng với một lưới $7{\times}7$. Decoder với tham số học được $\theta$ nhận đặc trưng này là đầu vào để sinh câu theo kiểu tự hồi quy:
+\begin{equation}
+p_\theta(Y\mid V)=\prod_{t=1}^{T} p_\theta(y_t\mid y_{<t},V).
+\end{equation}
+Với tập huấn luyện $\mathcal{D}$ gồm các cặp (ảnh, câu), $\theta$ được học bằng cách cực tiểu negative log-likelihood $\mathcal{L}(\theta)=-\sum_{(I,Y)\in\mathcal{D}}\log p_\theta(Y\mid f(I))$, tức cross-entropy ở Mục~\ref{sec:train}; khi suy luận, câu được sinh bằng beam search. Encoder $f$ được đóng băng trong suốt quá trình huấn luyện, chỉ $\theta$ được cập nhật (Hình~\ref{fig:arch}). Đặc trưng của mỗi ảnh chỉ cần trích xuất một lần rồi lưu lại, đảm bảo mọi decoder nhận cùng một đầu vào.
+
+\subsection{Encoder}
+\textbf{ResNet-50} \citep{he2016deep} dùng trọng số ImageNet mặc định của torchvision. Lớp pooling và lớp phân loại được bỏ đi; đặc trưng lấy từ khối cuối có kích thước $7{\times}7{\times}2048$ ($D{=}2048$). Ảnh được resize về $224{\times}224$ và chuẩn hóa theo ImageNet.
+\textbf{CLIP ViT-B/32} \citep{radford2021learning} (\texttt{openai/clip-vit-base-patch32}) chia ảnh $224{\times}224$ thành $7{\times}7$ patch. Đặc trưng là hidden state ở lớp cuối của 49 patch, bỏ token \texttt{[CLS]} ($D{=}768$), với tiền xử lý chuẩn của CLIP (resize bicubic, center crop, chuẩn hóa theo CLIP). Hai encoder cho ra cùng số vị trí không gian, khác biệt giữa chúng chỉ nằm ở chất lượng biểu diễn.
+
+\subsection{Decoder}
+\paragraph{LSTM baseline.} Theo \citet{vinyals2015show}, trung bình đặc trưng $\bar v=\frac{1}{49}\sum_i v_i$ được dùng để khởi tạo trạng thái $h_0=\tanh(W_h\bar v)$, $c_0=\tanh(W_c\bar v)$. Sau bước này, LSTM chỉ nhận embedding của từ trước đó, tức là không còn nhìn lại ảnh trong lúc sinh câu.
+
+\paragraph{LSTM với Bahdanau attention.} Theo \citet{xu2015show}, ở mỗi bước $t$, mô hình tính trọng số attention kiểu cộng (additive) \citep{bahdanau2015neural} trên 49 vùng ảnh:
+\begin{align}
+e_{t,i} &= w^\top \tanh(W_v v_i + W_h h_{t-1}),\\
+\alpha_{t} &= \mathrm{softmax}(e_{t}),\qquad c_t=\textstyle\sum_i \alpha_{t,i} v_i,
+\end{align}
+sau đó cập nhật $h_t=\mathrm{LSTM}([E y_{t-1}; c_t], h_{t-1})$ và dự đoán $p(y_t)=\mathrm{softmax}(W_o\,\mathrm{dropout}(h_t))$. Trạng thái ban đầu được khởi tạo giống baseline. Embedding có kích thước 256, hidden state 512, không gian attention 256, dropout 0.5. Ở biến thể \emph{spatial}, mỗi $v_i$ được cộng thêm một positional encoding 2-D học được, ghép từ embedding của hàng và cột: $v_i \leftarrow v_i + [r_{\mathrm{row}(i)}; r_{\mathrm{col}(i)}]$.
+
+\paragraph{Transformer decoder.} Theo \citet{vaswani2017attention}, đặc trưng ảnh được chiếu tuyến tính về $d_{\text{model}}{=}512$ rồi cộng positional encoding 2-D như trên, làm memory cho cross-attention. Mỗi token được nhúng, nhân với $\sqrt{d_{\text{model}}}$ và cộng positional encoding dạng sin. Decoder gồm 3 lớp (8 head, FFN 1024, dropout 0.2, post-LN) với causal mask, nhờ đó có thể huấn luyện song song bằng teacher forcing.
+
+\subsection{Xử lý văn bản tiếng Việt}
+Các câu chú thích được chuẩn hóa Unicode NFC, chuyển về chữ thường và bỏ dấu câu. Câu ngắn hơn 3 âm tiết và câu trùng lặp bị loại; mỗi ảnh giữ tối đa 5 câu. Sau đó, câu được tách từ bằng PyVi để nối các âm tiết của từ ghép (ví dụ \textit{cầu\_thủ}, \textit{phụ\_nữ}). Từ vựng gồm các từ xuất hiện ít nhất 2 lần trong tập huấn luyện, cộng bốn token đặc biệt. Như vậy, mô hình sinh câu ở mức từ; khi đánh giá, dấu ``\_'' được bỏ đi để so khớp ở mức âm tiết.
+
+\subsection{Huấn luyện và suy luận}
+\label{sec:train}
+Hàm mất mát là cross-entropy với label smoothing 0.1 \citep{szegedy2016rethinking}. Với LSTM-Attention, nhóm cộng thêm thành phần điều chuẩn attention của \citet{xu2015show}, khuyến khích tổng trọng số attention của mỗi vùng ảnh qua các bước thời gian xấp xỉ bằng 1:
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\text{CE}}+\lambda\,\tfrac{1}{49}\textstyle\sum_{i}\big(1-\sum_t \alpha_{t,i}\big)^2,\quad \lambda=1.
+\end{equation}
+Khi suy luận, mô hình dùng beam search với $k{=}5$ và length penalty $\mathrm{lp}(Y)=((5+|Y|)/6)^{0.7}$ \citep{wu2016google}.
+
+%======================================================================
+\section{Thực nghiệm}
+%======================================================================
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & UIT-ViIC & KTVIC & Flickr30k-Vi \\
+\midrule
+Ảnh train & 2689 & 3393 & 28605 \\
+Ảnh val / test & 923 / 231 & 376 / 558 & 1589 / 1589 \\
+Câu train & 13429 & 16958 & 142751 \\
+Từ vựng & 819 & 1710 & 7154 \\
+Âm tiết / câu & 12.15 & 12.75 & 15.82 \\
+Độ phủ top-100 & 90.5\% & 77.8\% & 67.1\% \\
+\bottomrule
+\end{tabular}
+\caption{Thống kê ba bộ dữ liệu sau tiền xử lý (từ vựng: ngưỡng tần suất $\geq 2$; âm tiết/câu: trên tập train). Độ phủ top-100 là tỉ lệ token trong tập train thuộc 100 từ phổ biến nhất; giá trị càng cao thì ngôn ngữ chú thích càng đồng nhất.}
+\label{tab:data}
+\end{table}
+
+\subsection{Dữ liệu}
+Nhóm sử dụng ba bộ dữ liệu có quy mô và miền ảnh khác nhau (Bảng~\ref{tab:data}).
+\textbf{UIT-ViIC} \citep{lam2020uitviic} gồm ảnh thể thao từ MS-COCO và được giữ nguyên cách chia gốc.
+\textbf{KTVIC} \citep{pham2024ktvic} gồm ảnh đời sống hằng ngày, chia train/val theo tỉ lệ 90/10. Tập test được giữ nguyên.
+\textbf{Flickr30k-Vi} là bản chú thích tiếng Việt của Flickr30k \citep{young2014image}, dịch máy. Nhóm chia train/val/test theo tỉ lệ 90/5/5.
+Ba bộ dữ liệu lớn dần về số ảnh, đồng thời cũng đa dạng dần về từ vựng: 100 từ phổ biến nhất chiếm tới 90.5\% số token của UIT-ViIC nhưng chỉ chiếm 67.1\% của Flickr30k-Vi.
+
+\subsection{Thiết lập}
+Cả 18 cấu hình (Bảng~\ref{tab:main}) đều dùng AdamW \citep{loshchilov2019decoupled} với weight decay $10^{-5}$, batch size 64, gradient clipping 5 và tối đa 25 epoch. Learning rate là $4{\times}10^{-4}$ cho LSTM và $3{\times}10^{-4}$ cho Transformer, theo lịch cosine có warmup (1 epoch với LSTM-Attention, 2 epoch với Transformer). Riêng LSTM baseline dùng learning rate cố định và không có label smoothing. Sau mỗi epoch, mô hình được đánh giá trên tập val bằng greedy decoding; checkpoint có CIDEr val cao nhất được giữ lại, và quá trình huấn luyện dừng nếu 5 epoch liên tiếp không cải thiện. Mỗi cấu hình chạy một lần với seed 42 trên Kaggle (2 GPU NVIDIA T4). Chi tiết siêu tham số và số tham số nằm ở Phụ lục~\ref{app:hparams}.
+
+\subsection{Đánh giá}
+Nhóm báo cáo BLEU-1..4 \citep{papineni2002bleu}, CIDEr-D \citep{vedantam2015cider} và ROUGE-L \citep{lin2004rouge} trên thang 0--100. Các metric được cài đặt lại theo đúng công thức của bộ công cụ COCO Caption \citep{chen2015microsoft} và tính trên chuỗi âm tiết viết thường. Vì CIDEr phụ thuộc vào tập câu tham chiếu, điểm số chỉ nên so sánh trong cùng một bộ dữ liệu. Để biết các chênh lệch có đáng tin hay không, nhóm tính CIDEr-D cho từng ảnh (vẫn dùng trọng số IDF của cả tập test, nên trung bình đúng bằng CIDEr toàn tập), rồi dùng paired bootstrap \citep{koehn2004statistical} với 10.000 lần lấy mẫu lại để ước lượng khoảng tin cậy 95\% của hiệu số. Nhóm cũng thống kê độ đa dạng của câu sinh ra (Bảng~\ref{tab:div}).
+
+%======================================================================
+\section{Kết quả và phân tích}
+%======================================================================
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Enc. & Decoder & B-1 & B-4 & CIDEr & R-L \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{UIT-ViIC}}\\
+R50 & LSTM baseline & 72.26 & 46.25 & 122.18 & 62.91 \\
+R50 & LSTM-Att & 72.79 & 43.47 & 116.50 & 62.11 \\
+R50 & LSTM-Att + sp. & 72.51 & 44.39 & 118.53 & 61.92 \\
+R50 & Transformer & 70.51 & 42.22 & 107.05 & 60.42 \\
+CLIP & LSTM-Att & 73.82 & \pos{47.98} & 133.80 & 64.01 \\
+CLIP & Transformer & \pos{73.87} & 47.27 & \pos{137.20} & \pos{64.20} \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{KTVIC}}\\
+R50 & LSTM baseline & 65.09 & 32.30 & 90.52 & 51.11 \\
+R50 & LSTM-Att & 66.89 & 33.81 & 94.74 & 52.37 \\
+R50 & LSTM-Att + sp. & 68.40 & 34.68 & 98.69 & 53.50 \\
+R50 & Transformer & 67.69 & 34.54 & 88.78 & 53.01 \\
+CLIP & LSTM-Att & \pos{70.73} & \pos{39.46} & \pos{109.32} & \pos{57.08} \\
+CLIP & Transformer & 70.53 & 37.63 & 105.58 & 55.67 \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Flickr30k-Vi}}\\
+R50 & LSTM baseline & 63.66 & 32.73 & 61.94 & 49.08 \\
+R50 & LSTM-Att & 66.55 & 35.79 & 69.55 & 51.04 \\
+R50 & LSTM-Att + sp. & 67.43 & 36.47 & 69.33 & 51.11 \\
+R50 & Transformer & 65.83 & 35.60 & 68.08 & 50.42 \\
+CLIP & LSTM-Att & \pos{73.34} & 43.55 & 85.19 & 56.46 \\
+CLIP & Transformer & 72.64 & \pos{43.84} & \pos{89.88} & \pos{56.47} \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả trên tập test (beam search $k{=}5$). R50: ResNet-50; ``+ sp.'': thêm mã vị trí 2-D. Giá trị tốt nhất của mỗi bộ dữ liệu được in đậm. Không so sánh điểm tuyệt đối giữa các bộ dữ liệu. Bảng đầy đủ ở Phụ lục~\ref{app:full}.}
+\label{tab:main}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_deltas.pdf}
+\caption{Hiệu số CIDEr trên test giữa các cặp cấu hình, kèm khoảng tin cậy 95\% (paired bootstrap, 10.000 lần lấy mẫu lại). TF: Transformer. Nhóm ``CLIP $-$ ResNet / LSTM-Att'' so CLIP + LSTM-Att với ResNet + LSTM-Att + spatial; ``Att $-$ baseline'' so ResNet + LSTM-Att (không spatial) với LSTM baseline. Các bộ dữ liệu được xếp theo số ảnh train. Giá trị số ở Bảng~\ref{tab:delta} (phụ lục).}
+\label{fig:deltas}
+\end{figure*}
+
+Bảng~\ref{tab:main} trình bày kết quả của 18 cấu hình, còn Hình~\ref{fig:deltas} tóm tắt các phép so sánh theo cặp. Phần dưới đây lần lượt trả lời từng câu hỏi nghiên cứu, trong đó tách riêng \emph{quan sát} (có số liệu hỗ trợ trực tiếp) với \emph{giả thuyết} (cách giải thích chưa được kiểm chứng).
+
+\subsection{RQ1: Vai trò của encoder}
+\textbf{Quan sát.} CLIP thắng ResNet-50 ở cả sáu cặp so sánh (ba bộ dữ liệu, hai decoder), với CIDEr tăng từ $+10.63$ (KTVIC, LSTM-Att) đến $+30.14$ (UIT-ViIC, Transformer), còn BLEU-4 tăng từ $+3.09$ đến $+8.24$. Khoảng tin cậy 95\% không chứa 0 ở năm trên sáu cặp; ngoại lệ duy nhất là UIT-ViIC với LSTM-Att ($+15.27$, \ci{-1.41}{32.27}), nơi tập test chỉ có 231 ảnh. Trên Flickr30k-Vi, CLIP cho điểm cao hơn ResNet ở 57--60\% số ảnh và chỉ thấp hơn ở 35--36\%. Đây là mức chênh lệch lớn nhất trong toàn bộ thí nghiệm, lớn hơn hẳn tác động của việc đổi decoder, thêm attention hay thêm positional encoding.
+
+Cải thiện này không phải do decoder lớn hơn. Vì đặc trưng CLIP chỉ có 768 chiều thay vì 2048, decoder CLIP + LSTM-Att chỉ có 4.9--9.8 triệu tham số, ít hơn so với 9.2--14.0 triệu của ResNet + LSTM-Att (Phụ lục~\ref{app:hparams}). CLIP còn giúp câu sinh ra đa dạng hơn (Bảng~\ref{tab:div}). Trên Flickr30k-Vi, tỉ lệ câu không trùng nhau tăng từ 72.4--84.3\% lên 88.5--91.5\%, tỉ lệ câu chép nguyên văn từ tập train giảm từ 24.5--25.9\% xuống 19.0--20.7\%, và tỉ lệ ảnh gần như mô tả sai hoàn toàn (CIDEr $<10$) giảm từ 16.2--17.7\% xuống 8.7--10.1\%.
+
+\textbf{Giả thuyết.} CLIP được pretrain để ghép ảnh với câu mô tả, nên đặc trưng của nó vốn đã được tổ chức theo những khái niệm mà ngôn ngữ diễn đạt được. Khi đó, decoder chỉ cần học cách chuyển các khái niệm này sang từ tiếng Việt, thay vì phải tự học mối liên hệ giữa ảnh và ngôn ngữ từ vài nghìn ảnh. Các ví dụ ở Mục~\ref{sec:qual} phù hợp với giả thuyết này: CLIP nhận ra những khái niệm cụ thể như ``đồ trang trí giáng sinh'' hay ``cầu nguyện trước tượng'', trong khi ResNet thường quay về các câu chung chung.
+
+\subsection{RQ2: LSTM-Attention hay Transformer?}
+\textbf{Quan sát.} Không có decoder nào luôn tốt hơn. Khi dùng ResNet-50, Transformer không vượt qua LSTM có Attention và spatial: CIDEr chênh $-11.47$ (UIT-ViIC), $-9.92$ (KTVIC) và $-1.26$ (Flickr30k-Vi). Khi dùng CLIP, kết quả thay đổi theo bộ dữ liệu: $+3.40$ (UIT-ViIC), $-3.74$ (KTVIC) và $+4.69$ (Flickr30k-Vi). Có hai xu hướng đáng chú ý. Thứ nhất, khi dùng ResNet, khoảng cách giữa Transformer và LSTM-Att thu hẹp dần khi dữ liệu lớn hơn. Thứ hai, Transformer hưởng lợi từ CLIP nhiều hơn LSTM-Att ở cả ba bộ dữ liệu ($+30.14$ so với $+15.27$; $+16.81$ so với $+10.63$; $+21.80$ so với $+15.85$). Đường cong CIDEr trên tập val (Phụ lục~\ref{app:curves}) cho thấy Transformer đạt đỉnh sớm (epoch 3--10) rồi chững lại, trong khi train loss vẫn tiếp tục giảm.
+
+\textbf{Giả thuyết.} Transformer có ít inductive bias hơn và nhiều tham số hơn (10.7--17.9 triệu), nên dễ bị overfitting khi dữ liệu ít và đặc trưng ảnh nghèo ngữ nghĩa. Chỉ khi có đặc trưng tốt (CLIP) và dữ liệu đa dạng (Flickr30k-Vi), Transformer mới phát huy được thế mạnh.
+
+\subsection{RQ3 \& RQ4: Quy mô và độ đa dạng của dữ liệu}
+
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & Mô hình & Dài & Từ & Duy nhất & Chép & Lỗi \\
+\midrule
+\multirow{5}{*}{\rotatebox{90}{UIT-ViIC}}
+ & \textit{Tham chiếu} & 12.32 & 430 & -- & -- & -- \\
+ & R50 LSTM-Att+sp. & 11.00 & 78 & 39.0 & 92.6 & 6.1 \\
+ & R50 Transformer & 11.16 & 80 & 28.6 & 94.8 & 6.5 \\
+ & CLIP LSTM-Att & 11.08 & 61 & 23.4 & 95.7 & 2.2 \\
+ & CLIP Transformer & 11.17 & 83 & 31.2 & 94.8 & 3.0 \\
+\midrule
+\multirow{5}{*}{\rotatebox{90}{KTVIC}}
+ & \textit{Tham chiếu} & 12.13 & 793 & -- & -- & -- \\
+ & R50 LSTM-Att+sp. & 11.83 & 223 & 66.8 & 46.6 & 15.2 \\
+ & R50 Transformer & 11.82 & 177 & 55.9 & 37.6 & 17.0 \\
+ & CLIP LSTM-Att & 11.91 & 225 & 58.6 & 47.5 & 10.6 \\
+ & CLIP Transformer & 11.74 & 223 & 58.1 & 37.8 & 13.6 \\
+\midrule
+\multirow{5}{*}{\rotatebox{90}{Flickr30k-Vi}}
+ & \textit{Tham chiếu} & 15.65 & 2449 & -- & -- & -- \\
+ & R50 LSTM-Att+sp. & 11.75 & 418 & 72.4 & 25.9 & 16.2 \\
+ & R50 Transformer & 11.78 & 622 & 84.3 & 24.5 & 17.7 \\
+ & CLIP LSTM-Att & 11.89 & 566 & 88.5 & 20.7 & 10.1 \\
+ & CLIP Transformer & 11.93 & 690 & 91.5 & 19.0 & 8.7 \\
+\bottomrule
+\end{tabular}
+\caption{Hành vi sinh câu trên tập test. Dài: số âm tiết trung bình mỗi câu; Từ: số âm tiết khác nhau được dùng; Duy nhất: \% câu sinh ra không trùng nhau; Chép: \% câu trùng nguyên văn một câu trong tập train; Lỗi: \% ảnh có CIDEr $<10$.}
+\label{tab:div}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.17\columnwidth}p{0.80\columnwidth}@{}}
+\toprule
+\multicolumn{2}{@{}p{\columnwidth}@{}}{\textit{(a) KTVIC \#86} -- TC: có nhiều sản phẩm đồ trang trí giáng sinh xuất hiện ở bên đường}\\
+R50+Att & có nhiều người đang xuất hiện ở bên trong khu chợ \\
+CLIP+Att & có nhiều món đồ trang trí giáng sinh xuất hiện ở trong cửa hàng \\
+CLIP+TF & có nhiều mặt hàng đồ trang trí giáng sinh được bày bán ở trong cửa hàng \\
+\midrule
+\multicolumn{2}{@{}p{\columnwidth}@{}}{\textit{(b) Flickr30k-Vi \#17037} -- TC: một người đàn ông cúi đầu và nắm tay mình trước một tượng vàng}\\
+R50+Att & một cậu bé châu á đang nhìn vào máy ảnh \\
+R50+TF & một người đàn ông mặc áo xanh đang nhìn vào một tượng \\
+CLIP+TF & một người đàn ông châu á đang cầu nguyện trước một tượng \\
+\midrule
+\multicolumn{2}{@{}p{\columnwidth}@{}}{\textit{(c) KTVIC \#6045} -- TC: có nhiều con thuyền xuất hiện ở trên mặt nước}\\
+R50+Att & có nhiều con thuyền xuất hiện ở trên mặt nước \\
+CLIP+Att & đây là khung cảnh xuất hiện ở một khu chợ \\
+CLIP+TF & có nhiều người đang xuất hiện ở trong khu chợ \\
+\bottomrule
+\end{tabular}
+\caption{Ví dụ câu sinh ra trên tập test (TC: một trong năm câu tham chiếu; Att: LSTM-Att, với R50 là bản có spatial PE; TF: Transformer). (a), (b): CLIP nhận ra khái niệm cụ thể mà ResNet bỏ lỡ; (c): một trường hợp CLIP quay về câu mẫu phổ biến.}
+\label{tab:qual}
+\end{table}
+
+\textbf{Bộ dữ liệu nhỏ cho điểm cao nhất.} Bộ dữ liệu nhỏ nhất (UIT-ViIC, 2.7 nghìn ảnh) có CIDEr cao nhất (107--137), còn bộ lớn nhất (Flickr30k-Vi, 28.6 nghìn ảnh) có CIDEr thấp nhất (62--90). Bảng~\ref{tab:div} giải thích: Trên UIT-ViIC, 92.6--95.7\% câu sinh ra (tính trên cả sáu cấu hình) trùng nguyên văn với một câu trong tập train; chỉ 23--39\% số câu là khác nhau, và các mô hình chỉ dùng 61--86 âm tiết khác nhau, so với 430 âm tiết trong câu tham chiếu. khi miền ảnh hẹp và cách viết chú thích đồng nhất (Bảng~\ref{tab:data}), mô hình đạt điểm cao chủ yếu nhờ chọn lại câu mẫu phổ biến chứ chưa thực sự mô tả từng ảnh. Trên Flickr30k-Vi, chỉ 19--27\% câu là bản sao, nhưng câu sinh ra ngắn hơn câu tham chiếu khá nhiều (khoảng 11.9 so với 15.65 âm tiết), cho thấy mô hình vẫn bỏ sót nhiều chi tiết.
+
+\textbf{Dữ liệu lớn và đa dạng giúp phân biệt mô hình rõ hơn.} Khi tăng từ dữ liệu nhỏ đến lớn (Hình~\ref{fig:deltas}), lợi ích của attention tăng dần: từ $-5.68$ trên UIT-ViIC tăng lên $+4.21$ trên KTVIC và $+7.61$ trên Flickr30k-Vi (\ci{+4.85}{+10.50}). Khoảng cách giữa Transformer và LSTM-Att khi dùng ResNet cũng thu hẹp. Đồng thời, khoảng tin cậy trên Flickr30k-Vi hẹp hơn khoảng bốn đến năm lần so với trên UIT-ViIC. Do đó, việc LSTM baseline vượt LSTM-Att trên UIT-ViIC (122.18 so với 116.50) tuy bất ngờ nhưng vẫn nằm trong phạm vi nhiễu thống kê. \textbf{Giả thuyết:} trên miền hẹp, đặc trưng toàn cục đã đủ để chọn đúng câu mẫu nên attention không có lợi thế; lợi ích của attention chỉ thể hiện rõ khi câu mô tả phải bám vào những vùng ảnh cụ thể và đa dạng.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/att_by_dataset.png}
+\caption{Trọng số attention $\alpha_t$ của cùng một mô hình (ResNet + LSTM-Att + spatial) cho một số từ, trên hai ảnh trong nhóm 20 ảnh có CIDEr cao nhất của mỗi bộ dữ liệu. Giá trị max là trọng số lớn nhất trên lưới $7{\times}7$ (phân bố đều tương ứng khoảng 0.02). Ảnh KTVIC \#6045 là ví dụ (c) ở Bảng~\ref{tab:qual}.}
+\label{fig:att}
+\end{figure*}
+
+Hình~\ref{fig:att} minh họa giả thuyết này với cùng một mô hình trên ba bộ dữ liệu. Trên UIT-ViIC, attention ở nhiều ảnh trải gần đều khắp ảnh nhưng câu sinh ra vẫn đạt CIDEr trên 400. Trên KTVIC và Flickr30k-Vi, attention của các từ chỉ đối tượng tập trung rõ hơn vào vật thể tương ứng. Nói cách khác, khi câu mô tả trên một miền hẹp gần như cố định, mô hình không cần nhìn vào vùng ảnh cụ thể, nên cơ chế attention chưa phát huy được tác dụng.
+
+\textbf{Hiệu quả dữ liệu (RQ4).} CLIP cải thiện kết quả ở cả ba quy mô dữ liệu, và mức cải thiện tương đối không hề lớn hơn ở dữ liệu nhỏ: với LSTM-Att là $+12.9\%$, $+10.8\%$ và $+22.9\%$; với Transformer là $+28.2\%$, $+18.9\%$ và $+32.0\%$ (theo thứ tự UIT-ViIC, KTVIC, Flickr30k-Vi). Như vậy, chưa có bằng chứng cho thấy encoder mạnh có thể ``thay thế'' dữ liệu. Hai yếu tố này bổ trợ cho nhau: cấu hình tốt nhất trên Flickr30k-Vi kết hợp cả hai.
+
+\subsection{Ablation: positional encoding không gian}
+Thêm positional encoding 2-D vào ResNet + LSTM có Attention làm BLEU-4 tăng nhẹ nhưng đều đặn ($+0.92$, $+0.87$, $+0.68$). Tuy nhiên, CIDEr thay đổi không nhất quán: $+2.03$ (UIT-ViIC), $+3.95$ (KTVIC) và $-0.21$ (Flickr30k-Vi), và không có khoảng tin cậy nào loại trừ 0. Nhóm cho rằng feature map của CNN vốn đã giữ cấu trúc không gian, positional encoding học được không mang lại lợi ích rõ rệt.
+
+
+\subsection{Phân tích định tính và phân tích lỗi}
+\label{sec:qual}
+
+
+
+\paragraph{Nhận diện đối tượng và khái niệm.} Bảng~\ref{tab:qual} minh họa xu hướng chung khi so sánh từng ảnh. Với những ảnh chứa khái niệm ít gặp hoặc gắn với bối cảnh văn hóa, ResNet thường quay về các câu phổ biến trong tập huấn luyện, như câu ``có nhiều người đang xuất hiện ở bên trong khu chợ'' trên KTVIC. Trong khi đó, CLIP nhận ra được đồ trang trí giáng sinh, hiện vật trưng bày hay hành động cầu nguyện. Tuy vậy, CLIP cũng mắc lỗi tương tự ở một số ảnh (ví dụ~(c)), cho thấy việc quay về câu mẫu là đặc điểm chung của mọi mô hình khi học từ ít dữ liệu.
+
+\paragraph{Hạn chế của metric và chất lượng tiếng Việt.} Nhìn chung, câu sinh ra đúng ngữ pháp và bắt chước được phong cách riêng của từng bộ dữ liệu. Tuy nhiên, các metric dựa trên so khớp n-gram rất nhạy với cách diễn đạt. Một số câu hợp lý như ``một người đàn ông đang chơi bóng chuyền bãi biển'' vẫn có CIDEr gần 0 vì câu tham chiếu lại tập trung vào chi tiết khác. Ngoài ra, một số câu tham chiếu của Flickr30k-Vi được dịch máy có chất lượng không tốt, tối nghĩa.
+
+%======================================================================
+\section{Kết luận}
+%======================================================================
+
+Báo cáo đã so sánh 18 cấu hình sinh mô tả ảnh tiếng Việt trên ba bộ dữ liệu. Kết quả chính là chất lượng biểu diễn ảnh đóng vai trò quyết định: CLIP giúp CIDEr tăng từ 10.6 đến 30.1 điểm trên mọi bộ dữ liệu dù decoder đi kèm nhỏ hơn, đồng thời tạo ra câu đa dạng hơn. Ngược lại, chênh lệch giữa LSTM-Attention và Transformer nhỏ và phụ thuộc vào bối cảnh; Transformer chỉ có lợi thế rõ ràng khi dùng CLIP trên bộ dữ liệu lớn nhất. Nhóm cũng nhận thấy điểm số rất cao trên bộ dữ liệu nhỏ và đồng nhất chủ yếu phản ánh khả năng chọn lại câu mẫu, và nhiều chênh lệch vài điểm CIDEr không có ý nghĩa thống kê.
+
+%======================================================================
+\section*{Hạn chế}
+%======================================================================
+
+Về thiết kế thí nghiệm, mỗi cấu hình chỉ được huấn luyện một lần (seed 42), nên khoảng tin cậy bootstrap chỉ phản ánh độ dao động do chọn ảnh test chứ không phản ánh độ dao động giữa các lần huấn luyện. 
+
+Về mô hình, encoder được đóng băng hoàn toàn; nhóm chưa thử fine-tune, chưa dùng encoder lớn hơn (ví dụ ViT-L/14), chưa dùng mô hình ngôn ngữ pretrain cho tiếng Việt và chưa so sánh với các VLM hiện đại. Về đánh giá, nhóm chưa dùng các metric không cần tham chiếu như CLIPScore \citep{hessel2021clipscore}.
+
+\section*{Đóng góp của các thành viên}
+Lê Đỗ Tùng Dương phụ trách CNN, CLIP, LSTM và slide, phân tích, thuyết trình, báo cáo. Lê Công Minh phụ trách xử lí dữ liệu và app. Trần Duy Hoàng phụ trách Transformer và Metric đánh giá.
+
+
+\bibliography{custom}
+
+\onecolumn
+
+%======================================================================
+\appendix
+%======================================================================
+
+\section{Siêu tham số và số tham số}
+\label{app:hparams}
+
+Bảng~\ref{tab:hparams} liệt kê siêu tham số của ba loại decoder; Bảng~\ref{tab:params} cho số tham số huấn luyện được của từng cấu hình trên mỗi bộ dữ liệu.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & LSTM & LSTM-Att & Transformer \\
+\midrule
+Embedding / hidden & 256 / 512 & 256 / 512 & 512 ($d_{\text{model}}$) \\
+Attention & -- & additive, 256 & 8 head, 3 lớp, FFN 1024 \\
+Dropout & 0.5 & 0.5 & 0.2 \\
+Positional encoding 2-D & -- & tùy chọn & có \\
+Learning rate & $4{\times}10^{-4}$ & $4{\times}10^{-4}$ & $3{\times}10^{-4}$ \\
+LR schedule & cố định & cosine, warmup 1 & cosine, warmup 2 \\
+Label smoothing & -- & 0.1 & 0.1 \\
+$\lambda$ (attention) & -- & 1.0 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Siêu tham số của decoder. Thiết lập chung: AdamW, weight decay $10^{-5}$, batch size 64, gradient clipping 5, tối đa 25 epoch, early stopping theo CIDEr val (patience 5, $\Delta_{\min}{=}0.1$), beam search $k{=}5$ với length penalty $\alpha{=}0.7$, câu sinh dài tối đa 25 token, seed 42. Learning rate tối thiểu của lịch cosine bằng 5\% giá trị ban đầu.}
+\label{tab:hparams}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Cấu hình & UIT-ViIC & KTVIC & Flickr30k-Vi \\
+\midrule
+R50 LSTM baseline & 4.30 & 4.99 & 9.18 \\
+R50 LSTM-Att & 9.16 & 9.84 & 14.03 \\
+R50 LSTM-Att + sp. & 9.17 & 9.85 & 14.04 \\
+R50 Transformer & 11.36 & 12.27 & 17.85 \\
+CLIP LSTM-Att & 4.90 & 5.58 & 9.77 \\
+CLIP Transformer & 10.70 & 11.61 & 17.19 \\
+\bottomrule
+\end{tabular}
+\caption{Số tham số huấn luyện được của decoder (triệu), phụ thuộc vào kích thước từ vựng. Không tính encoder (đóng băng).}
+\label{tab:params}
+\end{table}
+
+\section{Kết quả đầy đủ}
+\label{app:full}
+
+Bảng~\ref{tab:full} trình bày đầy đủ BLEU-1..4, CIDEr và ROUGE-L của 18 cấu hình trên tập test, cùng số epoch và CIDEr val tại checkpoint tốt nhất. Bảng~\ref{tab:delta} là số liệu của Hình~\ref{fig:deltas}: hiệu số CIDEr giữa các cặp cấu hình và khoảng tin cậy 95\%.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lllrrrrrrrr@{}}
+\toprule
+Dữ liệu & Enc. & Decoder & B-1 & B-2 & B-3 & B-4 & CIDEr & R-L & Epoch (tốt nhất) & CIDEr val \\
+\midrule
+UIT-ViIC & R50 & LSTM baseline & 72.26 & 61.75 & 53.03 & 46.25 & 122.18 & 62.91 & 14 (9) & 112.97 \\
+ & R50 & LSTM-Att & 72.79 & 61.21 & 51.18 & 43.47 & 116.50 & 62.11 & 9 (4) & 116.11 \\
+ & R50 & LSTM-Att + sp. & 72.51 & 61.11 & 51.67 & 44.39 & 118.53 & 61.92 & 11 (6) & 112.95 \\
+ & R50 & Transformer & 70.51 & 58.70 & 49.55 & 42.22 & 107.05 & 60.42 & 9 (4) & 109.30 \\
+ & CLIP & LSTM-Att & 73.82 & 63.20 & 54.51 & 47.98 & 133.80 & 64.01 & 9 (4) & 129.97 \\
+ & CLIP & Transformer & 73.87 & 62.60 & 54.01 & 47.27 & 137.20 & 64.20 & 10 (5) & 127.67 \\
+\midrule
+KTVIC & R50 & LSTM baseline & 65.09 & 51.54 & 40.54 & 32.30 & 90.52 & 51.11 & 25 (25) & 82.46 \\
+ & R50 & LSTM-Att & 66.89 & 53.53 & 42.32 & 33.81 & 94.74 & 52.37 & 15 (10) & 89.09 \\
+ & R50 & LSTM-Att + sp. & 68.40 & 54.92 & 43.41 & 34.68 & 98.69 & 53.50 & 13 (8) & 88.07 \\
+ & R50 & Transformer & 67.69 & 54.36 & 43.07 & 34.54 & 88.78 & 53.01 & 8 (3) & 82.30 \\
+ & CLIP & LSTM-Att & 70.73 & 58.51 & 47.94 & 39.46 & 109.32 & 57.08 & 17 (12) & 103.67 \\
+ & CLIP & Transformer & 70.53 & 57.48 & 46.37 & 37.63 & 105.58 & 55.67 & 10 (5) & 100.06 \\
+\midrule
+Flickr30k-Vi & R50 & LSTM baseline & 63.66 & 50.66 & 40.76 & 32.73 & 61.94 & 49.08 & 16 (11) & 57.68 \\
+ & R50 & LSTM-Att & 66.55 & 54.03 & 44.07 & 35.79 & 69.55 & 51.04 & 15 (10) & 65.51 \\
+ & R50 & LSTM-Att + sp. & 67.43 & 54.87 & 44.86 & 36.47 & 69.33 & 51.11 & 9 (4) & 64.48 \\
+ & R50 & Transformer & 65.83 & 53.49 & 43.79 & 35.60 & 68.08 & 50.42 & 12 (7) & 62.38 \\
+ & CLIP & LSTM-Att & 73.34 & 62.00 & 52.26 & 43.55 & 85.19 & 56.46 & 22 (17) & 81.74 \\
+ & CLIP & Transformer & 72.64 & 61.70 & 52.23 & 43.84 & 89.88 & 56.47 & 15 (10) & 85.10 \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả đầy đủ trên tập test (beam search $k{=}5$). Cột Epoch ghi tổng số epoch đã chạy và epoch của checkpoint tốt nhất (trong ngoặc); CIDEr val tính bằng greedy decoding tại checkpoint đó.}
+\label{tab:full}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+So sánh (CIDEr) & UIT-ViIC & KTVIC & Flickr30k-Vi \\
+\midrule
+CLIP LSTM-Att $-$ R50 LSTM-Att + sp. & $+15.27$ \ci{-1.41}{+32.27} & $+10.63$ \ci{+2.70}{+18.43} & $+15.85$ \ci{+12.61}{+19.22} \\
+CLIP LSTM-Att $-$ R50 LSTM-Att & $+17.30$ \ci{+1.45}{+33.58} & $+14.58$ \ci{+6.72}{+22.62} & $+15.64$ \ci{+12.40}{+18.93} \\
+CLIP Transformer $-$ R50 Transformer & $+30.14$ \ci{+15.12}{+45.49} & $+16.81$ \ci{+9.40}{+24.40} & $+21.80$ \ci{+18.11}{+25.63} \\
+R50 Transformer $-$ R50 LSTM-Att + sp. & $-11.47$ \ci{-25.71}{+2.81} & $-9.92$ \ci{-17.55}{-2.63} & $-1.26$ \ci{-3.98}{+1.58} \\
+CLIP Transformer $-$ CLIP LSTM-Att & $+3.40$ \ci{-8.90}{+15.82} & $-3.74$ \ci{-11.25}{+3.79} & $+4.69$ \ci{+1.79}{+7.65} \\
+R50 LSTM-Att $-$ R50 LSTM baseline & $-5.68$ \ci{-16.95}{+5.52} & $+4.21$ \ci{-2.25}{+10.52} & $+7.61$ \ci{+4.85}{+10.50} \\
+R50 LSTM-Att + sp. $-$ R50 LSTM-Att & $+2.03$ \ci{-11.06}{+15.06} & $+3.95$ \ci{-1.98}{+9.94} & $-0.21$ \ci{-2.93}{+2.56} \\
+\bottomrule
+\end{tabular}
+\caption{Hiệu số CIDEr trên tập test và khoảng tin cậy 95\% (paired bootstrap trên CIDEr-D từng ảnh, 10.000 lần lấy mẫu lại).}
+\label{tab:delta}
+\end{table}
+
+\section{Đường cong huấn luyện}
+\label{app:curves}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_valcurves.pdf}
+\caption{CIDEr trên val (greedy decoding) theo epoch của bốn cấu hình chính. Mỗi đường kết thúc khi early stopping kích hoạt.}
+\label{fig:curves}
+\end{figure}
+
+Transformer đạt đỉnh CIDEr val sớm hơn; khi dùng ResNet, mức đỉnh của Transformer thấp hơn LSTM-Att và giảm sớm (Hình~\ref{fig:curves}). CLIP + LSTM-Att cần nhiều epoch hơn để đạt đỉnh trên KTVIC và Flickr30k-Vi (12 và 17 epoch). CIDEr test (beam search) cao hơn CIDEr val (greedy) ở 17/18 cấu hình (Bảng~\ref{tab:full}), một phần do khác cách giải mã và khác tập ảnh.
+
+\end{document}
